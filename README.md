@@ -1,6 +1,6 @@
 # Strassenjagd: Live-Version
 
-Vier Läufer laufen durch ein Spielgebiet (mitgeliefert: Basel und Reigoldswil). Wer einen Strassenabschnitt (etwa 40 m) zuerst läuft, besitzt ihn. Die Live-Karte zeigt Besitz, Positionen und die Meter pro Läufer.
+Mehrere Läufer (1 bis 12, Standard 4, im Admin einstellbar) laufen durch ein Spielgebiet (mitgeliefert: Basel, Reigoldswil und Muttenz). Wer einen Strassenabschnitt (etwa 40 m) zuerst läuft, besitzt ihn. Die Live-Karte zeigt Besitz, Positionen und die Meter pro Läufer.
 
 Die Strassennetze stammen aus deinen OpenStreetMap-Exporten und liegen im Ordner `areas/`:
 
@@ -8,8 +8,10 @@ Die Strassennetze stammen aus deinen OpenStreetMap-Exporten und liegen im Ordner
 |---|---|---|---|
 | Basel (Standard) | `areas/basel.json` | 308,5 km | 8'436 |
 | Reigoldswil | `areas/reigoldswil.json` | 34,7 km | rund 870 |
+| Muttenz | `areas/muttenz.json` | 89,0 km | rund 2200 |
 
-Das Gebiet wählst du mit der Umgebungsvariable `NETWORK_FILE`, zum Beispiel `NETWORK_FILE=areas/reigoldswil.json npm start`. Jedes Gebiet hat einen eigenen Spielstand und eigene Tokens (`data/state-<gebiet>.json`).
+Der Server lädt beim Start **alle** Dateien aus `areas/` gleichzeitig. Jedes Gebiet hat einen eigenen Spielstand (`data/state-<gebiet>.json`), eigene Läufer und eigene Tokens, und alle können parallel laufen. Auf der Hauptseite wählst du das Gebiet oben in der Zählertafel (Link direkt: `/?area=muttenz`). Die Verwaltung hat ein Auswahlfeld «Spielgebiet» (`/admin?key=…&area=muttenz`) mit einem gemeinsamen Schlüssel für alle Gebiete.
+Ein Token gehört zu genau einem Gebiet. Die Handy-App braucht deshalb keine Gebietsangabe. `NETWORK_FILE` bestimmt nur noch das Standardgebiet, das ohne `?area=` angezeigt wird. Mit `AREAS=basel,muttenz` lädst du nur bestimmte Gebiete (spart Speicher).
 
 ## Was im Ordner liegt
 
@@ -36,7 +38,7 @@ npm start
 
 Der Server schreibt beim Start die Adresse der Verwaltung und die vier Tokens ins Terminal. Öffne `http://localhost:3000/admin?key=...` und drücke «Spiel starten». Die Karte liegt unter `http://localhost:3000/`.
 
-Mit `npm test` (Basel) oder `npm run test:reigoldswil` läuft eine Simulation mit verrauschten GPS-Daten. Sie prüft Zuordnung, Reihenfolge, Tempolimit und nachgesendete Positionen.
+Mit `npm test` (Basel), `npm run test:reigoldswil` oder `NETWORK_FILE=areas/muttenz.json node test.js` läuft eine Simulation mit verrauschten GPS-Daten. Sie prüft Zuordnung, Reihenfolge, Tempolimit und nachgesendete Positionen.
 
 ## 2. Im Internet veröffentlichen
 
@@ -55,10 +57,16 @@ Auf der Verwaltungsseite steht für jeden Läufer ein eigener Token. Mit diesem 
 
 **Empfohlen: Traccar Client** (kostenlose App für iPhone und Android, läuft auch bei gesperrtem Bildschirm)
 
-- Geräte-Kennung: der Token des Läufers
-- Server-URL: `https://deine-adresse/osmand`
-- Intervall: 5 Sekunden, Genauigkeit: hoch
-- Dienst starten und dem Standortzugriff «immer» zustimmen
+- **Device identifier:** der Token des Läufers (steht auf der Verwaltungsseite)
+- **Server URL:** `https://deine-adresse/osmand`, ohne Port (nicht 5055)
+- **Location accuracy:** Highest
+- **Interval:** 5 Sekunden, **Distance:** 0 (die Zeit-Einstellung gilt in der Android-App nur, wenn Distance auf 0 steht oder die Genauigkeit auf Highest)
+- **Offline buffering:** an (sendet Positionen nach, wenn kurz kein Netz da ist)
+- **Continuous tracking:** an. Sonst pausiert die App die Updates, sobald sie dich als stehend erkennt (Meldung «StationaryEnter: pausing»), zum Beispiel am Start.
+- Android: App von der Akkuoptimierung ausnehmen, genauen Standort, Hintergrundstandort und körperliche Aktivität erlauben. iPhone: Standortzugriff «Immer», Hintergrundaktualisierung an, App nicht aus dem App-Umschalter wegwischen.
+- Dann den Dienst in der App starten. Unter «Show status» siehst du Upload-Fehler. Auf der Verwaltungsseite zählt die Zeile des Läufers die empfangenen Positionen mit.
+
+Der Server versteht das aktuelle Format der App (POST mit JSON) sowie ältere Formate mit URL-Parametern.
 
 **Alternative: OwnTracks** im HTTP-Modus mit der URL `https://deine-adresse/owntracks?token=TOKEN`.
 
@@ -82,12 +90,14 @@ Positionen, die ein Handy erst nach dem Ende nachsendet (zum Beispiel nach kurze
 - Tunnel, private Wege und Hofzufahrten (`service=driveway`) sind nicht im Netz.
 - Kleine, vom Hauptnetz abgetrennte Stücke (zum Beispiel einzelne Wege am Rand des Ausschnitts) fehlen ebenfalls.
 
-Einstellungen per Umgebungsvariable: `GAME_MINUTES` (60), `NETWORK_FILE` (areas/basel.json), `MAX_KMH` (25), `MAX_ACCURACY` (30), `SNAP_M` (15), `DELAY_S` (30), `PORT` (3000), `DATA_DIR`.
+Einstellungen per Umgebungsvariable: `GAME_MINUTES` (60), `NETWORK_FILE` (areas/basel.json), `MAX_KMH` (25), `MAX_ACCURACY` (30), `SNAP_M` (15), `DELAY_S` (0, also ohne Verzögerung), `PLAYERS` (4), `PORT` (3000), `DATA_DIR`.
 
 ## 6. Datenschutz
 
 - Alle vier müssen dem Teilen ihres Standorts zustimmen.
-- Die Karte zeigt Positionen und Besitz mit `DELAY_S` Sekunden Verzögerung (Standard 30). Das schützt die Läufer und verhindert, dass jemand dem Führenden direkt hinterherläuft.
+- Die Karte zeigt Positionen und Besitz ohne Verzögerung (`DELAY_S=0`). Dafür kann ein Läufer dem Führenden live hinterherlaufen. Wer das nicht will, setzt `DELAY_S=30`.
+- Die Anzahl der Läufer stellst du im Admin ein (1 bis 12), solange das Spiel noch nicht gestartet ist. Bestehende Tokens bleiben erhalten.
+- Für möglichst Live-Positionen in der Traccar-App: Intervall 2 Sekunden, Genauigkeit «Highest».
 - Wer den Link zur Karte kennt, sieht den Spielstand. Gib ihn nur Leuten, die das sehen dürfen.
 - Auf dem Server liegen nur Besitz und Zeitstempel der Abschnitte. Einzelne GPS-Spuren werden nicht gespeichert.
 
@@ -103,3 +113,9 @@ Die Simulation (1,6 km Route, 5 m GPS-Rauschen, Position alle 5 s) ergab: 95 % d
 3. Server mit `NETWORK_FILE=areas/meinort.json` starten.
 
 Der Test mit `NETWORK_FILE=areas/meinort.json npm test` prüft, ob die Zuordnung im neuen Gebiet funktioniert.
+
+## Anmeldung per QR-Code
+In der Verwaltung hat jeder Läufer einen QR-Code. Scannt ihn der Läufer mit der Handy-Kamera, öffnet sich die App «Traccar Client» und trägt Server-URL (`…/osmand`), Geräte-Kennung (Token) und Intervall 2 s ein. Auf der Läufer-Seite gibt es denselben Link zum Antippen. Das Format `org.traccar.client://config?url=…&id=…&interval=…` stammt aus einem Forenbeitrag der Traccar-Entwickler. Genauigkeit «Highest» und «Offline-Pufferung» stellst du in der App von Hand ein. Das Verhalten der Kamera-Apps ist je nach Handy verschieden.
+
+## Strassennamen
+Alle benannten Strassen sind in der Karte beschriftet, gedreht entlang der Strasse. Ein Name erscheint, sobald er in den Abschnitt passt und nichts anderes überdeckt; beim Hineinzoomen kommen mehr dazu. Der Knopf «Aa» schaltet die Namen aus und an. Die Daten stehen im Feld `streets` der Gebietsdatei (`build_network.py` erzeugt es). Strassen ohne Namen in OpenStreetMap bleiben unbeschriftet.

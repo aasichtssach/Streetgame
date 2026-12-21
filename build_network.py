@@ -1,9 +1,12 @@
 import json, math, collections, sys, os
 import sys
-# Aufruf: python3 build_network.py export.geojson areas/ort.json BREITE LÄNGE [Name]
+# Aufruf: python3 build_network.py export.geojson areas/ort.json BREITE LÄNGE [Name] [--alle]
+# --alle behält auch Strassenstücke, die nicht mit dem Hauptnetz verbunden sind (sinnvoll für echte Läufer)
 # BREITE/LÄNGE = Ursprung (Ortsmitte), Name = Anzeigename des Gebiets
-SRC,OUT,LAT0,LON0=sys.argv[1],sys.argv[2],float(sys.argv[3]),float(sys.argv[4])
-AREA_NAME=sys.argv[5] if len(sys.argv)>5 else os.path.splitext(os.path.basename(OUT))[0].capitalize()
+KEEP_ALL='--alle' in sys.argv
+_args=[a for a in sys.argv[1:] if not a.startswith('--')]
+SRC,OUT,LAT0,LON0=_args[0],_args[1],float(_args[2]),float(_args[3])
+AREA_NAME=_args[4] if len(_args)>4 else os.path.splitext(os.path.basename(OUT))[0].capitalize()
 d=json.load(open(SRC))
 KX=111320*math.cos(math.radians(LAT0)); KY=110540
 def prj(lon,lat): return ((lon-LON0)*KX,(lat-LAT0)*KY)
@@ -14,6 +17,8 @@ for f in d['features']:
     if p.get('tunnel') in ('yes','building_passage','culvert'): skipped['tunnel']+=1; continue
     if p.get('access') in ('private','no') and p.get('highway')!='primary': skipped['access']+=1; continue
     if p.get('service') in ('driveway','parking_aisle','drive-through'): skipped['service']+=1; continue
+    if not p.get('highway'): skipped['keine Strasse']+=1; continue
+    if p.get('highway') in ('motorway','motorway_link','trunk','trunk_link','platform','construction','proposed','raceway') or p.get('foot')=='no': skipped['nicht begehbar']+=1; continue
     pts=[prj(x,y) for x,y in f['geometry']['coordinates']]
     keys=[(round(x,7),round(y,7)) for x,y in f['geometry']['coordinates']]
     ways.append((p,pts,keys))
@@ -68,7 +73,15 @@ for e in edges: par[find(e['a'])]=find(e['b'])
 sz=collections.Counter(find(e['a']) for e in edges)
 best=sz.most_common(1)[0][0]
 print('components',len(sz),'largest edges',sz[best],'of',len(edges))
-edges=[e for e in edges if find(e['a'])==best]
+def _plen(pts): return sum(math.hypot(pts[j+1][0]-pts[j][0],pts[j+1][1]-pts[j][1]) for j in range(len(pts)-1))
+_dropped=collections.defaultdict(float); _where={}
+for e in edges:
+    r=find(e['a'])
+    if r!=best:
+        _dropped[r]+=_plen(e['pts']); _where.setdefault(r,(round(e['pts'][0][0]),round(e['pts'][0][1]),e['name']))
+print('abgetrennte Teile (m, Ort in Metern, Name):',sorted([(round(v),_where[k]) for k,v in _dropped.items()],reverse=True)[:6],'| zusammen km',round(sum(_dropped.values())/1000,1))
+if not KEEP_ALL:
+    edges=[e for e in edges if find(e['a'])==best]
 used=sorted({e['a'] for e in edges}|{e['b'] for e in edges})
 remap={n:i for i,n in enumerate(used)}
 nodes2=[nodes[n] for n in used]
@@ -109,6 +122,26 @@ for n,lst in byname.items():
     labs.append([n,r1(m[0]),r1(m[1]),round(tot)])
 labs.sort(key=lambda t:-t[3])
 out['labels']=labs[:10]
+# Alle benannten Kanten als Beschriftungsanker: [Name, x, y, Winkel in Grad (lesbar, -90..90), Länge m]
+streets=[]
+for e in edges:
+    if not e['name']: continue
+    pts=e['pts']; L=plen(pts)
+    if L<20: continue
+    # Mitte nach Bogenlänge, Richtung aus dem Teilstück um die Mitte
+    half=L/2; acc=0; k=0
+    for k in range(len(pts)-1):
+        d=math.hypot(pts[k+1][0]-pts[k][0],pts[k+1][1]-pts[k][1])
+        if acc+d>=half: break
+        acc+=d
+    p0,p1=pts[k],pts[k+1]; d=math.hypot(p1[0]-p0[0],p1[1]-p0[1]) or 1; t=(half-acc)/d
+    mx,my=p0[0]+(p1[0]-p0[0])*t,p0[1]+(p1[1]-p0[1])*t
+    ang=math.degrees(math.atan2(-(pts[-1][1]-pts[0][1]),pts[-1][0]-pts[0][0])) if L<60 else math.degrees(math.atan2(-(p1[1]-p0[1]),p1[0]-p0[0]))
+    if ang>90: ang-=180
+    elif ang<=-90: ang+=180
+    streets.append([e['name'],r1(mx),r1(my),round(ang),round(L)])
+out['streets']=streets
+print('Beschriftungen',len(streets),'Strassennamen',len(set(x[0] for x in streets)))
 out['name']=AREA_NAME
 print('labels',[(l[0],l[3]) for l in labs[:10]])
 json.dump(out,open(OUT,'w'),separators=(',',':'),ensure_ascii=False)

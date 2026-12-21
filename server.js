@@ -289,17 +289,34 @@ async function handle(req, res) {
   if (p === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (p === '/api/state' && req.method === 'GET') return json(res, 200, snapshot());
 
-  /* Traccar Client (OsmAnd-Protokoll): GET oder POST mit Parametern in der URL oder im Formular */
+  /* Traccar Client (OsmAnd-Protokoll).
+     Die aktuelle App sendet POST mit JSON: {"device_id": "...", "location": {"timestamp": "...", "coords": {"latitude", "longitude", "accuracy"}}}.
+     Ältere Versionen und eigene Tests senden GET oder POST mit Parametern (id, lat, lon, timestamp, accuracy). */
   if (p === '/osmand') {
-    let params = q;
+    let params = q, json = null;
     if (req.method === 'POST') {
-      const body = await readBody(req);
-      if (body && !q.get('id')) params = new URLSearchParams(body);
+      const body = (await readBody(req)).trim();
+      if (body.startsWith('{')) {
+        try { json = JSON.parse(body); } catch (e) { res.writeHead(400); return res.end('ungültiges JSON'); }
+      } else if (body && !q.get('id')) params = new URLSearchParams(body);
     }
-    const r = byToken(params.get('id') || params.get('deviceid'));
+    const fixes = [];
+    let id;
+    if (json) {
+      id = json.device_id || json.id || q.get('id');
+      const locs = Array.isArray(json.location) ? json.location : [json.location || {}];
+      for (const loc of locs) {
+        const c = (loc && loc.coords) || {};
+        fixes.push({ lat: Number(c.latitude), lon: Number(c.longitude), t: parseTime(loc.timestamp), acc: Number(c.accuracy) || 0 });
+      }
+    } else {
+      id = params.get('id') || params.get('deviceid');
+      const acc = params.get('accuracy') ? Number(params.get('accuracy')) : (params.get('hdop') ? Number(params.get('hdop')) * 5 : 0);
+      fixes.push({ lat: Number(params.get('lat')), lon: Number(params.get('lon')), t: parseTime(params.get('timestamp')), acc });
+    }
+    const r = byToken(id !== undefined && id !== null ? String(id) : '');
     if (!r) { res.writeHead(401); return res.end('unbekannte Geraete-ID'); }
-    const acc = params.get('accuracy') ? Number(params.get('accuracy')) : (params.get('hdop') ? Number(params.get('hdop')) * 5 : 0);
-    handleFixes(r.id, [{ lat: Number(params.get('lat')), lon: Number(params.get('lon')), t: parseTime(params.get('timestamp')), acc }]);
+    handleFixes(r.id, fixes);
     res.writeHead(200); return res.end('OK');
   }
 

@@ -63,6 +63,10 @@
       <select id="area" style="font:inherit;min-height:40px;padding:0 8px"></select>
       <span class="stat" id="areanote"></span>
     </div>
+    <div class="row">
+      <label for="precise" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="precise"> Genauigkeit «Highest», Distanz 0 und Pufferung im QR-Code mitgeben</label>
+      <span class="stat">Noch nicht mit der echten App geprüft. Ändert sich nichts in der App, stelle es dort von Hand ein.</span>
+    </div>
   </section>
 
   <section class="card">
@@ -117,11 +121,14 @@
   }
   /* Deep-Link der Traccar-Client-App: trägt Server-URL, Geräte-Kennung (= Token) und Intervall ein. */
   function traccarLink(token) {
-    return 'org.traccar.client://config?url=' + encodeURIComponent(origin + '/osmand') + '&id=' + encodeURIComponent(token) + '&interval=2';
+    var l = 'org.traccar.client://config?url=' + encodeURIComponent(origin + '/osmand') + '&id=' + encodeURIComponent(token) + '&interval=2';
+    if ($('precise').checked) l += '&accuracy=highest&distance=0&buffer=true';
+    return l;
   }
   function drawQr(i, token) {
     var el = $('qr-' + i);
     if (!el) return;
+    var tl = $('tl-' + i); if (tl) tl.href = traccarLink(token);
     try { var q = qrcode(0, 'M'); q.addData(traccarLink(token)); q.make(); el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
     catch (e) { el.textContent = 'QR-Code nicht möglich'; }
   }
@@ -175,6 +182,12 @@
       var r = document.createRange(); r.selectNodeContents($(b.getAttribute('data-copy'))); var s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Markiert';
     });
     setTimeout(function () { b.textContent = 'Kopieren'; }, 1500);
+  });
+  try { $('precise').checked = localStorage.getItem('sj-precise') === '1'; } catch (e) {}
+  $('precise').addEventListener('change', function () {
+    try { localStorage.setItem('sj-precise', $('precise').checked ? '1' : '0'); } catch (e) {}
+    document.querySelectorAll('[id^="qr-"]').forEach(function (el) { el.innerHTML = ''; });
+    load();
   });
   $('area').addEventListener('change', function () {
     area = $('area').value;

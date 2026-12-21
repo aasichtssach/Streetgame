@@ -1,0 +1,17 @@
+{
+  "name": "strassenjagd",
+  "version": "1.0.0",
+  "description": "Live-Spiel: Strassenabschnitte erlaufen und besitzen",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js",
+    "test:reigoldswil": "NETWORK_FILE=areas/reigoldswil.json node test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

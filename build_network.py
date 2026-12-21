@@ -1,4 +1,4 @@
-import json, math, collections, sys, os
+import os,json, math, collections, sys, os
 import sys
 # Aufruf: python3 build_network.py export.geojson areas/ort.json BREITE LÄNGE [Name] [--alle]
 # --alle behält auch Strassenstücke, die nicht mit dem Hauptnetz verbunden sind (sinnvoll für echte Läufer)
@@ -82,6 +82,23 @@ for e in edges:
 print('abgetrennte Teile (m, Ort in Metern, Name):',sorted([(round(v),_where[k]) for k,v in _dropped.items()],reverse=True)[:6],'| zusammen km',round(sum(_dropped.values())/1000,1))
 if not KEEP_ALL:
     edges=[e for e in edges if find(e['a'])==best]
+# Optional: Sackgassen am Rand entfernen. PRUNE_RAND=datei.json mit {"poly": [[x,y],...], "rand": Meter}.
+# Entfernt wiederholt Kanten, die in einem Endpunkt (Grad 1) enden, der näher als "rand" am Polygonrand liegt.
+if os.environ.get('PRUNE_RAND'):
+    cfg=json.load(open(os.environ['PRUNE_RAND'])); PP=cfg['poly']; RM=cfg['rand']
+    def _dseg(px,py,x1,y1,x2,y2):
+        dx,dy=x2-x1,y2-y1; L=dx*dx+dy*dy
+        t=0 if L==0 else max(0,min(1,((px-x1)*dx+(py-y1)*dy)/L))
+        return math.hypot(px-x1-t*dx,py-y1-t*dy)
+    def _rand(p): return min(_dseg(p[0],p[1],*PP[i],*PP[(i+1)%len(PP)]) for i in range(len(PP)))
+    _rm=0
+    while True:
+        deg=collections.Counter()
+        for e in edges: deg[e['a']]+=1; deg[e['b']]+=1
+        keep=[e for e in edges if not ((deg[e['a']]==1 and _rand(nodes[e['a']])<=RM) or (deg[e['b']]==1 and _rand(nodes[e['b']])<=RM))]
+        if len(keep)==len(edges): break
+        _rm+=len(edges)-len(keep); edges=keep
+    print('Sackgassen am Rand entfernt (Kanten):',_rm)
 used=sorted({e['a'] for e in edges}|{e['b'] for e in edges})
 remap={n:i for i,n in enumerate(used)}
 nodes2=[nodes[n] for n in used]

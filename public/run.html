@@ -68,6 +68,8 @@
     </dl>
   </div>
 
+  <p class="hint"><a id="tc" href="#">In Traccar Client einrichten</a> (App muss installiert sein).</p>
+
   <p class="hint">Lass diese Seite im Vordergrund offen und den Bildschirm an. Wenn dein Handy die Seite im Hintergrund anhält (vor allem iPhones), nimm stattdessen die App «Traccar Client», damit das Tracking auch bei gesperrtem Bildschirm läuft.</p>
 </main>
 
@@ -95,6 +97,7 @@
       el('title').textContent = 'Strassenjagd ' + (m.area || ''); el('who').textContent = m.name; el('meters').textContent = m.meters.toLocaleString('de-CH'); status(m.game);
     });
   }
+  document.getElementById('tc').href = 'org.traccar.client://config?url=' + encodeURIComponent(location.origin + '/osmand') + '&id=' + encodeURIComponent(token) + '&interval=2';
   if (!token) problem('Es fehlt der Token im Link. Öffne den Link, den du vom Spielleiter bekommen hast.');
   else me().catch(function (e) { problem(e.message + '. Bitte frag den Spielleiter nach dem richtigen Link.'); });
   setInterval(function () { if (token) me().catch(function () {}); }, 15000);
@@ -116,13 +119,13 @@
       .catch(function () { queue = batch.concat(queue).slice(0, 2000); problem('Keine Verbindung zum Server. Die Positionen werden nachgesendet.'); })
       .then(function () { sending = false; });
   }
-  setInterval(flush, 3000);
+  setInterval(flush, 1500);
 
   function onPos(p) {
     el('acc').textContent = Math.round(p.coords.accuracy) + ' m';
     el('acc').className = p.coords.accuracy <= 30 ? 'ok' : 'warn';
     var t = Date.now();
-    if (t - lastSend < 3000) return;
+    if (t - lastSend < 1500) return;
     lastSend = t;
     queue.push({ lat: p.coords.latitude, lon: p.coords.longitude, t: p.timestamp, acc: p.coords.accuracy });
     flush();

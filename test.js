@@ -71,7 +71,7 @@ function check(name, ok, info) { console.log((ok ? 'OK    ' : 'FEHLER') + ' ' + 
 
     const msgs = [];
     const ws = new WebSocket('ws://127.0.0.1:' + PORT + '/ws');
-    ws.on('message', m => msgs.push(JSON.parse(m)));
+    ws.on('message', m => { const j = JSON.parse(m); j._rx = Date.now(); msgs.push(j); });
     await new Promise(r => ws.on('open', r));
 
     check('Fixes vor dem Start vergeben nichts', true);
@@ -183,6 +183,15 @@ function check(name, ok, info) { console.log((ok ? 'OK    ' : 'FEHLER') + ' ' + 
     const nodeLL = toLL(NET.nodes[0][0], NET.nodes[0][1]);
     const inTime = await post('/api/fix', { token: tok[0], fixes: [{ lat: nodeLL[0], lon: nodeLL[1], t: g0.startedAt + 500, acc: 5 }] });
     check('Position vor dem Ende wird verarbeitet', inTime.results[0] === 'ok', inTime.results[0]);
+    /* Traccar Client (aktuelle App): POST mit JSON und ISO-Zeitstempel */
+    const appBody = (id, t) => JSON.stringify({ location: { timestamp: new Date(t).toISOString(), coords: { latitude: nodeLL[0], longitude: nodeLL[1], accuracy: 6, speed: 3, heading: 90, altitude: 260 }, is_moving: true, odometer: 100, event: 'motionchange', battery: { level: 0.8, is_charging: false }, activity: { type: 'running' }, extras: {} }, device_id: id });
+    const jr = await fetch(BASE + '/osmand', { method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: appBody(tok[3], g0.startedAt + 700) });
+    const infoNow = await get('/api/admin/info?key=' + KEY);
+    check('Traccar-App (JSON-Format) wird angenommen', jr.status === 200 && infoNow.runners[3].fixes === 1, 'Status ' + jr.status + ', Positionen ' + infoNow.runners[3].fixes);
+    const bad1 = await fetch(BASE + '/osmand', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: appBody('falsch', g0.startedAt + 800) });
+    check('Unbekannte Geräte-Kennung wird abgewiesen (401)', bad1.status === 401, 'Status ' + bad1.status);
+    const bad2 = await fetch(BASE + '/osmand', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{kaputt' });
+    check('Kaputtes JSON wird abgewiesen (400)', bad2.status === 400, 'Status ' + bad2.status);
     await sleep(3000);
     const after = (await get('/api/state')).game;
     check('Spiel endet automatisch', after.status === 'ended' && after.endedAt === g0.endsAt, after.status);
@@ -190,6 +199,45 @@ function check(name, ok, info) { console.log((ok ? 'OK    ' : 'FEHLER') + ' ' + 
     check('Position nach dem Ende zählt nicht', lateFix.results[0] === 'ended', lateFix.results[0]);
     const back = await post('/api/fix', { token: tok[2], fixes: [{ lat: nodeLL[0], lon: nodeLL[1], t: g0.endsAt - 300, acc: 5 }] });
     check('Nachgesendete Position von vor dem Ende wird noch angenommen', back.results[0] === 'ok', back.results[0]);
+
+    /* Variable Spielerzahl */
+    await post('/api/admin/reset?key=' + KEY);
+    const postS = async (u, body) => { const r = await fetch(BASE + u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+    const before = (await get('/api/admin/info?key=' + KEY)).runners.map(r => r.token);
+    check('Standard sind 4 Läufer', before.length === 4, before.length + ' Läufer');
+    const up = await postS('/api/admin/players?key=' + KEY, { count: 6 });
+    const info6 = await get('/api/admin/info?key=' + KEY);
+    check('Auf 6 Läufer erhöht, alte Tokens bleiben', up.status === 200 && info6.runners.length === 6 && before.every((t, i) => info6.runners[i].token === t) && new Set(info6.runners.map(r => r.token)).size === 6, info6.runners.length + ' Läufer');
+    check('Zu viele Läufer (13) werden abgelehnt', (await postS('/api/admin/players?key=' + KEY, { count: 13 })).status === 400);
+    check('Null Läufer werden abgelehnt', (await postS('/api/admin/players?key=' + KEY, { count: 0 })).status === 400);
+    const tok6 = info6.runners.map(r => r.token);
+    await postS('/api/admin/start?key=' + KEY, { minutes: 5 });
+    check('Spielerzahl nach dem Start nicht änderbar (409)', (await postS('/api/admin/players?key=' + KEY, { count: 3 })).status === 409);
+
+    /* Verzögerung: wie lange dauert es von der Position bis zur Meldung an die Karte */
+    const sent = Date.now();
+    const lr = await fetch(BASE + '/osmand', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ location: { timestamp: new Date(sent).toISOString(), coords: { latitude: nodeLL[0], longitude: nodeLL[1], accuracy: 5 } }, device_id: tok6[5] }) });
+    let rx = null;
+    for (let i = 0; i < 40 && !rx; i++) { rx = msgs.find(m => m.type === 'pos' && m.id === 5 && m._rx >= sent); if (!rx) await sleep(25); }
+    check('Position von Läufer 6 kommt sofort auf der Karte an', lr.status === 200 && rx && rx._rx - sent < 300, rx ? (rx._rx - sent) + ' ms' : 'keine Meldung');
+
+    /* Läufer 6 läuft eine Strecke und bekommt Abschnitte */
+    const route6 = makeRoute(500);
+    await post('/api/fix', { token: tok6[5], fixes: walk(route6, 3.0, 2, 3, Date.now() + 2000) });
+    await sleep(800);
+    const st6 = await get('/api/state');
+    let own6 = 0; for (let i = 0; i < st6.claims.length; i += 2) if (st6.claims[i + 1] === 5) own6++;
+    check('Läufer 6 besitzt Abschnitte', own6 >= 8, own6 + ' Abschnitte');
+    check('Karte bekommt alle 6 Läufer gemeldet', st6.runners.length === 6);
+
+    /* Wieder verkleinern */
+    await post('/api/admin/end?key=' + KEY);
+    await post('/api/admin/reset?key=' + KEY);
+    const dn = await postS('/api/admin/players?key=' + KEY, { count: 3 });
+    const info3 = await get('/api/admin/info?key=' + KEY);
+    check('Auf 3 Läufer verkleinert', dn.status === 200 && info3.runners.length === 3 && info3.runners.every((r, i) => r.token === tok6[i]), info3.runners.length + ' Läufer');
+    const gone = await post('/api/fix', { token: tok6[4], fixes: [{ lat: nodeLL[0], lon: nodeLL[1], t: Date.now(), acc: 5 }] });
+    check('Entfernter Läufer wird abgewiesen', gone.error === 'unbekannter Token');
     ws.close();
   } catch (e) {
     console.error(e); failed++;

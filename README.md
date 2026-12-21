@@ -119,3 +119,6 @@ In der Verwaltung hat jeder Läufer einen QR-Code. Scannt ihn der Läufer mit de
 
 ## Strassennamen
 Alle benannten Strassen sind in der Karte beschriftet, gedreht entlang der Strasse. Ein Name erscheint, sobald er in den Abschnitt passt und nichts anderes überdeckt; beim Hineinzoomen kommen mehr dazu. Der Knopf «Aa» schaltet die Namen aus und an. Die Daten stehen im Feld `streets` der Gebietsdatei (`build_network.py` erzeugt es). Strassen ohne Namen in OpenStreetMap bleiben unbeschriftet.
+
+## Muttenz: Ausschnitt
+`areas/muttenz.json` enthält nur den Bereich zwischen Geispelgasse, Rothausstrasse, Bahnhof, Birsfelderstrasse und Höhenwartweg (rund 31 km), ohne Sackgassen am Rand. Die Rohdatei wurde mit `build_network.py` und der Umgebungsvariable `PRUNE_RAND=datei.json` gebaut (`{"poly": [[x,y],...], "rand": 150}`; Koordinaten in Metern ab dem Ursprung).

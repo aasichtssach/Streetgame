@@ -264,9 +264,11 @@ function createGame(slug, file) {
     queue.length = 0; pending = []; recount();
     rt.forEach(R => { R.last = null; R.masks.clear(); R.fixes = 0; R.rejected = { accuracy: 0, speed: 0, old: 0 }; });
   }
-  const networkGz = zlib.gzipSync(fs.readFileSync(file));
+  const networkRaw = fs.readFileSync(file);
+  const networkGz = zlib.gzipSync(networkRaw);
+  const networkTag = '"' + require('crypto').createHash('sha1').update(networkRaw).digest('hex').slice(0, 16) + '"';
   const summary = () => ({ slug, name: AREA, km: Math.round(G.totalLen / 100) / 10, chunks: G.totalChunks, status: state.game.status, runners: state.runners.length, endsAt: state.game.endsAt, clients: clients.size });
-  return { slug, file, NET, AREA, G, state, rt, meters, owner, clients, MAX: MAX_PLAYERS, snapshot, send, handleFixes, processFix, matchSample, proj, byToken, runnerInfo, setPlayerCount, resetGame, endGame, save, markDirty: () => { dirty = true; }, networkGz, summary };
+  return { slug, file, NET, AREA, G, state, rt, meters, owner, clients, MAX: MAX_PLAYERS, snapshot, send, handleFixes, processFix, matchSample, proj, byToken, runnerInfo, setPlayerCount, resetGame, endGame, save, markDirty: () => { dirty = true; }, networkGz, networkTag, summary };
 }
 
 /* ---------- Alle Gebiete laden ---------- */
@@ -348,7 +350,9 @@ async function handle(req, res) {
   if (p === '/network.json' && req.method === 'GET') {
     const g = gameFor(q);
     if (!g) return json(res, 404, { error: 'unbekanntes Gebiet' });
-    const headers = { 'Content-Type': MIME['.json'], 'Cache-Control': 'public, max-age=3600' };
+    /* Immer beim Server nachfragen (ETag), damit nach einer neuen Version nie eine alte Karte erscheint */
+    const headers = { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache', 'ETag': g.networkTag, 'Vary': 'Accept-Encoding' };
+    if (req.headers['if-none-match'] === g.networkTag) { res.writeHead(304, headers); return res.end(); }
     if (/gzip/.test(req.headers['accept-encoding'] || '')) { headers['Content-Encoding'] = 'gzip'; res.writeHead(200, headers); return res.end(g.networkGz); }
     res.writeHead(200, headers);
     return fs.createReadStream(g.file).pipe(res);

@@ -230,6 +230,30 @@ function check(name, ok, info) { console.log((ok ? 'OK    ' : 'FEHLER') + ' ' + 
     check('Läufer 6 besitzt Abschnitte', own6 >= 8, own6 + ' Abschnitte');
     check('Karte bekommt alle 6 Läufer gemeldet', st6.runners.length === 6);
 
+    /* Klau-Bonus */
+    const ownCount = async id => { const st = await get('/api/state'); let c = 0; for (let i = 0; i < st.claims.length; i += 2) if (st.claims[i + 1] === id) c++; return c; };
+    const own5 = await ownCount(5);
+    const tb = Date.now() + 20000;
+    await post('/api/fix', { token: tok6[4], fixes: walk(route6, 3.0, 2, 3, tb) });
+    await sleep(600);
+    const o5a = await ownCount(5), o4a = await ownCount(4);
+    check('Ohne Bonus lässt sich nichts klauen', o5a === own5 && o4a < own5, 'Läufer 6: ' + own5 + ' -> ' + o5a + ', Läufer 5: ' + o4a);
+    check('Bonus startet nicht, solange er aus ist', /nicht eingeschaltet/.test((await post('/api/bonus/start', { token: tok6[4] })).error || ''));
+    await post('/api/admin/bonus?key=' + KEY, { enabled: true, minutes: 10 });
+    const bs = await post('/api/bonus/start', { token: tok6[4] });
+    check('Bonus startet für Läufer 5', bs.ok === true && bs.me.bonus.runners[4] && bs.me.bonus.runners[4].end > Date.now());
+    check('Bonus lässt sich nur einmal starten', /schon benutzt/.test((await post('/api/bonus/start', { token: tok6[4] })).error || ''));
+    check('Zuschauer bekommen den Bonus gemeldet', (await get('/api/state')).bonus.runners[4] !== undefined);
+    await post('/api/fix', { token: tok6[4], fixes: walk({ pts: route6.pts.slice().reverse(), len: route6.len }, 3.0, 2, 3, tb + 175000) });
+    await sleep(800);
+    const own5b = await ownCount(5), own4b = await ownCount(4);
+    check('Im Zeitfenster werden Abschnitte geklaut', own5b < own5 && own4b >= 5, 'Läufer 6: ' + own5 + ' auf ' + own5b + ', Läufer 5: ' + own4b);
+    const backB = walk({ pts: route6.pts.slice().reverse(), len: route6.len }, 3.0, 2, 3, Date.now() + 2000 + 168000);
+    await post('/api/fix', { token: tok6[5], fixes: backB });
+    await sleep(600);
+    check('Geklaute Abschnitte holt kein früherer Zeitstempel zurück', (await ownCount(4)) === own4b, 'Läufer 5: ' + (await ownCount(4)));
+    check('Bonus-Start für unbekannten Läufer wird abgelehnt', (await post('/api/admin/bonus-start?key=' + KEY, { id: 99 })).error === 'unbekannter Läufer');
+
     /* Wieder verkleinern */
     await post('/api/admin/end?key=' + KEY);
     await post('/api/admin/reset?key=' + KEY);

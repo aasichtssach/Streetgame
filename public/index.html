@@ -291,6 +291,11 @@
     width: 0;
     background: var(--rc);
   }
+  .bonusbar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--ink); color: var(--ink-fg); font-weight: 600; font-size: 14px; }
+  .bonusbar .t { font-variant-numeric: tabular-nums; }
+  .bonusbar i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: var(--c); box-shadow: 0 0 0 2px var(--ink-fg); }
+  .runner .bn { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; min-height: 1.3em; color: var(--muted); }
+  .runner .bn.on { color: var(--fg); }
   .runner .pct { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .runners.dense .runner { padding: 8px 10px; gap: 4px; }
   .runners.dense .runner .m { font-size: 28px; }
@@ -367,6 +372,8 @@
       <span class="state" id="state"></span>
     </div>
 
+    <div class="bonusbar" id="bonusbar" role="status" hidden></div>
+
     <ol class="runners" id="runners"></ol>
 
     <div class="free"><span>Noch niemandem gehörend</span><b id="free"></b></div>
@@ -385,6 +392,7 @@
   var runners = [];                   // {id, name}, die Zahl kommt vom Server
   var pos = [];                       // sichtbare Positionen {x, y, t, fx, fy, at}
   var game = { status: 'waiting', startedAt: null, endedAt: null };
+  var bonus = { enabled: false, minutes: 5, runners: {} };
   var delay = 0, offset = 0;         // offset = Serverzeit minus Gerätezeit
   var connected = false, dirty = true;
   var places = [], bridgeLabels = [], SMALL = false, streets = [], showNames = true, nameW = {};
@@ -540,10 +548,10 @@
         '<div class="top"><span class="sw"></span><input type="text" readonly tabindex="-1" aria-label="Name von Läufer ' + (i + 1) + '">' +
         '<span class="rank"></span></div>' +
         '<div class="m"><span class="mv">0</span><small>m</small></div>' +
-        '<div class="bar"><span></span></div><div class="pct"></div>';
+        '<div class="bar"><span></span></div><div class="pct"></div><div class="bn"></div>';
       list.appendChild(li);
       cards.push({ li: li, nm: li.querySelector('input'), mv: li.querySelector('.mv'), bar: li.querySelector('.bar span'),
-        pct: li.querySelector('.pct'), rank: li.querySelector('.rank') });
+        pct: li.querySelector('.pct'), bn: li.querySelector('.bn'), rank: li.querySelector('.rank') });
     }
   }
   var elClock = document.getElementById('clock'), elState = document.getElementById('state'),
@@ -556,6 +564,29 @@
     s = Math.max(0, Math.floor(s));
     var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
     return h + ':' + (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
+  }
+  function mmss(ms) { var t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
+  function renderBonus() {
+    var bar = document.getElementById('bonusbar'), t = now(), live = [], ready = 0, i;
+    for (i = 0; i < runners.length; i++) {
+      var w = bonus.runners[i], c = cards[i];
+      if (!bonus.enabled) { if (c) { c.bn.textContent = ''; c.bn.classList.remove('on'); } continue; }
+      if (w && t < w.end) { live.push([i, w.end - t]); if (c) { c.bn.textContent = 'Klau-Bonus ' + mmss(w.end - t); c.bn.classList.add('on'); } }
+      else if (w) { if (c) { c.bn.textContent = 'Bonus benutzt'; c.bn.classList.remove('on'); } }
+      else { ready++; if (c) { c.bn.textContent = game.status === 'ended' ? '' : 'Bonus bereit'; c.bn.classList.remove('on'); } }
+    }
+    bar.hidden = !bonus.enabled || game.status === 'ended';
+    if (bar.hidden) return;
+    bar.innerHTML = '';
+    var head = document.createElement('span');
+    head.textContent = live.length ? 'Klau-Bonus läuft' : 'Klau-Bonus an: ' + bonus.minutes + ' Min pro Läufer, ' + ready + ' noch nicht benutzt';
+    bar.appendChild(head);
+    live.forEach(function (p) {
+      var s = document.createElement('span'); s.className = 't';
+      var d = document.createElement('i'); d.style.setProperty('--c', 'var(--r' + p[0] + ')');
+      s.appendChild(d); s.appendChild(document.createTextNode((runners[p[0]].name || 'Läufer') + ' ' + mmss(p[1])));
+      bar.appendChild(s);
+    });
   }
   function updateUI() {
     if (!G) return;
@@ -574,6 +605,7 @@
       c.li.classList.toggle('lead', order[0] === i && meters[i] > 0);
     }
     elFree.textContent = fmtM(total - claimed) + ' m';
+    renderBonus();
     var el = game.status === 'running' ? (now() - game.startedAt) / 1000
       : game.status === 'ended' ? (game.endedAt - game.startedAt) / 1000 : 0;
     elClock.textContent = fmtT(el);
@@ -588,7 +620,7 @@
 
   /* ---------- Verbindung zum Server ---------- */
   function applyInit(m) {
-    offset = m.now - Date.now(); delay = m.delay; game = m.game;
+    offset = m.now - Date.now(); delay = m.delay; game = m.game; bonus = m.bonus || { enabled: false, minutes: 5, runners: {} };
     runners = m.runners;
     if (cards.length !== runners.length) buildCards(runners.length);
     pos = runners.map(function () { return null; });
@@ -608,6 +640,7 @@
       var m = JSON.parse(e.data);
       if (m.type === 'init') { applyInit(m); connected = true; }
       else if (m.type === 'reload') { location.reload(); }
+      else if (m.type === 'bonus') { bonus = m.bonus; dirty = true; updateUI(); }
       else if (m.type === 'claims') {
         for (var i = 0; i < m.list.length; i += 2) {
           var c = m.list[i], o = m.list[i + 1], prev = owner[c];

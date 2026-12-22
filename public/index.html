@@ -600,13 +600,14 @@
   var retry = 1000, curWs = null, retryTimer = null, area = null, areaList = [];
   function connect() {
     var mine = area;
-    var ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?area=' + encodeURIComponent(area));
+    var ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws' + akey());
     curWs = ws;
     ws.onopen = function () { retry = 1000; };
     ws.onmessage = function (e) {
       if (ws !== curWs) return;
       var m = JSON.parse(e.data);
       if (m.type === 'init') { applyInit(m); connected = true; }
+      else if (m.type === 'reload') { location.reload(); }
       else if (m.type === 'claims') {
         for (var i = 0; i < m.list.length; i += 2) {
           var c = m.list[i], o = m.list[i + 1], prev = owner[c];
@@ -681,11 +682,17 @@
   resize();
   if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas); else window.addEventListener('resize', resize);
 
-  /* ---------- Gebiete ---------- */
+  /* ---------- Gebiet ----------
+     Alle sehen die Karte, die die Verwaltung gewählt hat. Mit ?area=…&key=… (Verwaltungsschlüssel) lässt sich eine andere Karte ansehen. */
+  var qs = new URLSearchParams(location.search);
+  function akey() {
+    var k = qs.get('key');
+    return k ? '?area=' + encodeURIComponent(area) + '&key=' + encodeURIComponent(k) : '';
+  }
   var areaBox = document.getElementById('areas');
   function renderAreas() {
     areaBox.innerHTML = '';
-    areaBox.style.display = areaList.length > 1 ? '' : 'none';
+    areaBox.style.display = 'none';
     areaList.forEach(function (a) {
       var li = document.createElement('li'), b = document.createElement('button');
       b.type = 'button'; b.setAttribute('aria-pressed', a.slug === area ? 'true' : 'false');
@@ -697,19 +704,15 @@
       li.appendChild(b); areaBox.appendChild(li);
     });
   }
-  function refreshAreas() {
-    fetch('/api/areas', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { areaList = j.areas; renderAreas(); }).catch(function () {});
-  }
   function loadArea(slug) {
     area = slug;
-    try { var u = new URL(location.href); u.searchParams.set('area', slug); history.replaceState(null, '', u); } catch (err) {}
     if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
     if (curWs) { var old = curWs; curWs = null; try { old.close(); } catch (err) {} }
     connected = false; G = null; owner = null; meters = []; runners = []; pos = []; places = []; bridgeLabels = []; streets = []; nameW = {};
     list.innerHTML = ''; cards = [];
     document.getElementById('free').textContent = '';
     renderAreas(); dirty = true;
-    fetch('/network.json?area=' + encodeURIComponent(slug)).then(function (r) { return r.json(); }).then(function (NET) {
+    fetch('/network.json' + akey()).then(function (r) { return r.json(); }).then(function (NET) {
       if (slug !== area) return;            // inzwischen anderes Gebiet gewählt
       G = NetBuild.build(NET, 40);
       owner = new Int8Array(G.totalChunks).fill(-1);
@@ -728,12 +731,11 @@
       dirty = true; updateUI();
     });
   }
-  fetch('/api/areas', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+  fetch('/api/areas' + (qs.get('key') ? '?key=' + encodeURIComponent(qs.get('key')) : ''), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
     areaList = j.areas;
-    var want = (new URLSearchParams(location.search).get('area') || '').toLowerCase();
-    var ok = areaList.some(function (a) { return a.slug === want; });
+    var want = (qs.get('area') || '').toLowerCase();
+    var ok = qs.get('key') && areaList.some(function (a) { return a.slug === want; });
     loadArea(ok ? want : j.default);
-    setInterval(refreshAreas, 15000);
   });
 
   setInterval(function () { dirty = true; updateUI(); }, 1000);

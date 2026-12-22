@@ -10,7 +10,7 @@ Die Strassennetze stammen aus deinen OpenStreetMap-Exporten und liegen im Ordner
 | Reigoldswil | `areas/reigoldswil.json` | 34,7 km | rund 870 |
 | Muttenz | `areas/muttenz.json` | 89,0 km | rund 2200 |
 
-Der Server lädt beim Start **alle** Dateien aus `areas/` gleichzeitig. Jedes Gebiet hat einen eigenen Spielstand (`data/state-<gebiet>.json`), eigene Läufer und eigene Tokens, und alle können parallel laufen. Auf der Hauptseite wählst du das Gebiet oben in der Zählertafel (Link direkt: `/?area=muttenz`). Die Verwaltung hat ein Auswahlfeld «Spielgebiet» (`/admin?key=…&area=muttenz`) mit einem gemeinsamen Schlüssel für alle Gebiete.
+Der Server lädt beim Start **alle** Dateien aus `areas/` gleichzeitig. Jedes Gebiet hat einen eigenen Spielstand (`data/state-<gebiet>.json`), eigene Läufer und eigene Tokens, und alle können parallel laufen. Welche Karte die Hauptseite zeigt, bestimmt nur die Verwaltung: Im Admin wählst du unter «Spielgebiet» eine Karte und klickst «Diese Karte auf der Hauptseite zeigen». Offene Hauptseiten laden dann von selbst neu. Die Wahl wird in `data/aktiv.json` gespeichert. Ohne Schlüssel sieht niemand die anderen Karten. Mit `/?area=muttenz&key=SCHLÜSSEL` siehst du eine andere Karte als Vorschau. Der Schlüssel ist für alle Gebiete derselbe.
 Ein Token gehört zu genau einem Gebiet. Die Handy-App braucht deshalb keine Gebietsangabe. `NETWORK_FILE` bestimmt nur noch das Standardgebiet, das ohne `?area=` angezeigt wird. Mit `AREAS=basel,muttenz` lädst du nur bestimmte Gebiete (spart Speicher).
 
 ## Was im Ordner liegt

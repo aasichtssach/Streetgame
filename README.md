@@ -122,3 +122,6 @@ Alle benannten Strassen sind in der Karte beschriftet, gedreht entlang der Stras
 
 ## Muttenz: Ausschnitt
 `areas/muttenz.json` enthält nur den Bereich zwischen Geispelgasse, Rothausstrasse, Bahnhof, Birsfelderstrasse und Höhenwartweg (rund 31 km), ohne Sackgassen am Rand. Die Rohdatei wurde mit `build_network.py` und der Umgebungsvariable `PRUNE_RAND=datei.json` gebaut (`{"poly": [[x,y],...], "rand": 150}`; Koordinaten in Metern ab dem Ursprung).
+
+## Klau-Bonus
+In der Verwaltung gibt es den Schalter «Jeder Läufer darf einmal Abschnitte klauen» (Dauer einstellbar, Standard 5 Minuten). Ist er an, kann jeder Läufer einmal seinen Bonus starten, auf seiner Läufer-Seite (mit Bestätigung durch zweimaliges Tippen) oder durch den Spielleiter in der Verwaltung. Solange sein Zeitfenster läuft, übernimmt er Abschnitte anderer Läufer, wenn er sie wie üblich abläuft (mindestens drei von vier Teilstücken, und nur Teilstücke aus dem Zeitfenster zählen). Geklaute Abschnitte holt kein später nachgesendeter Zeitstempel zurück, doch ein anderer Läufer kann sie in seinem eigenen Bonus wieder klauen. Die Hauptseite zeigt oben die laufenden Countdowns und an jeder Läuferkarte «Bonus bereit», den Countdown oder «Bonus benutzt». Beim Zurücksetzen des Spiels werden die Bonus-Fenster gelöscht, die Einstellung bleibt.

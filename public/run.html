@@ -59,6 +59,12 @@
 
   <button id="go">Tracking starten</button>
 
+  <div class="card" id="bonuscard" hidden>
+    <b>Klau-Bonus</b>
+    <p id="bonustext" class="hint" style="margin:6px 0 10px"></p>
+    <button id="bonusgo" type="button">Bonus starten</button>
+  </div>
+
   <div class="card">
     <dl>
       <dt>Spiel</dt><dd id="game">–</dd>
@@ -89,12 +95,36 @@
     var rest = g.endsAt ? Math.max(0, Math.round((g.endsAt - Date.now()) / 60000)) : null;
     el('game').textContent = g.status === 'running' ? 'läuft' + (rest !== null ? ', noch ca. ' + rest + ' min' : '') : g.status === 'ended' ? 'beendet' : 'wartet auf Start';
   }
+  var skew = 0, myId = -1, myBonus = null, armed = 0;
+  function mmss(ms) { var t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
+  function showBonus() {
+    var b = myBonus, card = el('bonuscard');
+    if (!b || !b.enabled) { card.hidden = true; return; }
+    card.hidden = false;
+    var w = b.runners[myId], t = Date.now() + skew, btn = el('bonusgo');
+    if (w && t < w.end) { el('bonustext').textContent = 'Läuft: noch ' + mmss(w.end - t) + '. Lauf Abschnitte anderer Läufer ab, um sie zu übernehmen.'; btn.hidden = true; }
+    else if (w) { el('bonustext').textContent = 'Dein Bonus ist abgelaufen.'; btn.hidden = true; }
+    else {
+      el('bonustext').textContent = 'Du hast einmal ' + b.minutes + ' Minuten Zeit, um Abschnitte anderer Läufer zu übernehmen. Starte ihn erst, wenn du bei fremden Strassen bist.';
+      btn.hidden = false; btn.textContent = armed > Date.now() ? 'Wirklich starten? Nochmal tippen' : 'Bonus starten (' + b.minutes + ' min)';
+    }
+  }
+  el('bonusgo').addEventListener('click', function () {
+    if (armed < Date.now()) { armed = Date.now() + 4000; showBonus(); return; }
+    armed = 0;
+    fetch('/api/bonus/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token }) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); })
+      .then(function (j) { myBonus = j.me.bonus; skew = j.me.now - Date.now(); problem(''); showBonus(); })
+      .catch(function (e) { problem(e.message); showBonus(); });
+  });
+  setInterval(showBonus, 1000);
   function me() {
     return fetch('/api/me?token=' + encodeURIComponent(token)).then(function (r) {
       if (!r.ok) throw new Error('Token ungültig');
       return r.json();
     }).then(function (m) {
       el('title').textContent = 'Strassenjagd ' + (m.area || ''); el('who').textContent = m.name; el('meters').textContent = m.meters.toLocaleString('de-CH'); status(m.game);
+      myId = m.id; myBonus = m.bonus; skew = m.now - Date.now(); showBonus();
     });
   }
   document.getElementById('tc').href = 'org.traccar.client://config?url=' + encodeURIComponent(location.origin + '/osmand') + '&id=' + encodeURIComponent(token) + '&interval=2';
@@ -113,7 +143,7 @@
         var last = res.results[res.results.length - 1];
         el('last').textContent = REASONS[last] || last;
         el('last').className = last === 'ok' ? 'ok' : (last === 'speed' || last === 'accuracy' ? 'warn' : '');
-        el('meters').textContent = res.me.meters.toLocaleString('de-CH'); status(res.me.game);
+        el('meters').textContent = res.me.meters.toLocaleString('de-CH'); status(res.me.game); myId = res.me.id; myBonus = res.me.bonus; showBonus();
         problem('');
       })
       .catch(function () { queue = batch.concat(queue).slice(0, 2000); problem('Keine Verbindung zum Server. Die Positionen werden nachgesendet.'); })

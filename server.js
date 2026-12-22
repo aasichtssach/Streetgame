@@ -92,7 +92,8 @@ function createGame(slug, file) {
     admin: process.env.ADMIN_KEY || rid() + rid(),
     runners: Array.from({ length: DEFAULT_PLAYERS }, (_, i) => ({ id: i, name: 'Läufer ' + (i + 1), token: rid() })),
     game: { status: 'waiting', startedAt: null, endsAt: null, endedAt: null },
-    claims: {}
+    claims: {},
+    bonus: { enabled: false, minutes: 5, runners: {} }      // Klau-Bonus: pro Läufer ein Zeitfenster {start, end}
   };
   try {
     const saved = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
@@ -112,7 +113,8 @@ function createGame(slug, file) {
   }
   recount();
 
-  const newRt = () => ({ last: null, masks: new Map(), fixes: 0, rejected: { accuracy: 0, speed: 0, old: 0 } });
+  if (!state.bonus || typeof state.bonus !== 'object') state.bonus = { enabled: false, minutes: 5, runners: {} };
+  const newRt = () => ({ last: null, masks: new Map(), smasks: new Map(), fixes: 0, rejected: { accuracy: 0, speed: 0, old: 0 } });
   const rt = state.runners.map(newRt);
   let dirty = false;
   function save() {
@@ -166,7 +168,7 @@ function createGame(slug, file) {
     return {
       type: 'init', now: Date.now(), delay: DELAY_S, area: AREA, game: state.game,
       runners: state.runners.map(r => ({ id: r.id, name: r.name })),
-      claims, pos: visible.pos.filter(Boolean), chunks: G.totalChunks
+      claims, pos: visible.pos.filter(Boolean), chunks: G.totalChunks, bonus: bonusInfo()
     };
   }
 
@@ -185,8 +187,34 @@ function createGame(slug, file) {
   const popcount = m => (m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1);
   let pending = [];
 
+  /* ---------- Klau-Bonus ---------- */
+  const bonusInfo = () => ({ enabled: !!state.bonus.enabled, minutes: state.bonus.minutes, runners: state.bonus.runners });
+  const bonusActive = (r, t) => {
+    const w = state.bonus.enabled && state.bonus.runners[r];
+    return !!w && t >= w.start && t <= w.end;
+  };
+  function bonusBroadcast() { dirty = true; clients.forEach(ws => send(ws, { type: 'bonus', bonus: bonusInfo() })); }
+  /* Startet das Zeitfenster eines Läufers. Gibt einen Fehlertext zurück oder null. */
+  function startBonus(r) {
+    if (!state.bonus.enabled) return 'Der Klau-Bonus ist nicht eingeschaltet';
+    if (state.game.status !== 'running') return 'Der Bonus lässt sich nur im laufenden Spiel starten';
+    if (state.bonus.runners[r]) return 'Dieser Läufer hat seinen Bonus schon benutzt';
+    const t = Date.now();
+    state.bonus.runners[r] = { start: t, end: Math.min(t + state.bonus.minutes * 60000, state.game.endsAt) };
+    bonusBroadcast(); save();
+    return null;
+  }
+  function steal(r, c, ts) {
+    if (owner[c] < 0 || owner[c] === r) return;
+    meters[owner[c]] -= G.chunkLen[c];
+    owner[c] = r; claimTs[c] = ts; meters[r] += G.chunkLen[c];
+    state.claims[c] = [r, ts, 1]; dirty = true;      // 1 = geklaut: Zeitstempel-Regel gilt nicht mehr
+    pending.push(c, r);
+  }
+
   function tryClaim(r, c, ts) {
     if (owner[c] === r) return;
+    if (state.claims[c] && state.claims[c][2]) return;
     if (owner[c] === -1 || ts < claimTs[c]) {      // der frühere Zeitstempel gewinnt
       if (owner[c] >= 0) meters[owner[c]] -= G.chunkLen[c];
       owner[c] = r; claimTs[c] = ts; meters[r] += G.chunkLen[c];
@@ -240,6 +268,11 @@ function createGame(slug, file) {
         const m = (R.masks.get(h.c) || 0) | (1 << bin);
         R.masks.set(h.c, m);
         if (popcount(m) >= MIN_BINS) tryClaim(r, h.c, s[2]);
+        if (owner[h.c] >= 0 && owner[h.c] !== r && bonusActive(r, s[2])) {     // klauen: nur Teilstücke zählen, die im Zeitfenster gelaufen wurden
+          const m2 = (R.smasks.get(h.c) || 0) | (1 << bin);
+          R.smasks.set(h.c, m2);
+          if (popcount(m2) >= MIN_BINS) steal(r, h.c, s[2]);
+        }
       }
     }
     return 'ok';
@@ -256,19 +289,19 @@ function createGame(slug, file) {
 
   const byToken = tok => state.runners.find(r => tok && r.token === tok);
   function runnerInfo(r) {
-    return { area: AREA, slug, id: r.id, name: r.name, meters: Math.round(meters[r.id]), game: state.game, fixes: rt[r.id].fixes, rejected: rt[r.id].rejected };
+    return { now: Date.now(), bonus: bonusInfo(), area: AREA, slug, id: r.id, name: r.name, meters: Math.round(meters[r.id]), game: state.game, fixes: rt[r.id].fixes, rejected: rt[r.id].rejected };
   }
   function resetGame() {
     state.game = { status: 'waiting', startedAt: null, endsAt: null, endedAt: null };
-    state.claims = {}; owner.fill(-1); claimTs.fill(0); visible.owner.fill(-1); visible.pos = state.runners.map(() => null);
+    state.claims = {}; state.bonus.runners = {}; owner.fill(-1); claimTs.fill(0); visible.owner.fill(-1); visible.pos = state.runners.map(() => null);
     queue.length = 0; pending = []; recount();
-    rt.forEach(R => { R.last = null; R.masks.clear(); R.fixes = 0; R.rejected = { accuracy: 0, speed: 0, old: 0 }; });
+    rt.forEach(R => { R.last = null; R.masks.clear(); R.smasks.clear(); R.fixes = 0; R.rejected = { accuracy: 0, speed: 0, old: 0 }; });
   }
   const networkRaw = fs.readFileSync(file);
   const networkGz = zlib.gzipSync(networkRaw);
   const networkTag = '"' + require('crypto').createHash('sha1').update(networkRaw).digest('hex').slice(0, 16) + '"';
   const summary = () => ({ slug, name: AREA, km: Math.round(G.totalLen / 100) / 10, chunks: G.totalChunks, status: state.game.status, runners: state.runners.length, endsAt: state.game.endsAt, clients: clients.size });
-  return { slug, file, NET, AREA, G, state, rt, meters, owner, clients, MAX: MAX_PLAYERS, snapshot, send, handleFixes, processFix, matchSample, proj, byToken, runnerInfo, setPlayerCount, resetGame, endGame, save, markDirty: () => { dirty = true; }, networkGz, networkTag, summary };
+  return { slug, file, NET, AREA, G, state, rt, meters, owner, clients, MAX: MAX_PLAYERS, snapshot, send, handleFixes, processFix, matchSample, proj, byToken, runnerInfo, setPlayerCount, resetGame, startBonus, bonusBroadcast, endGame, save, markDirty: () => { dirty = true; }, networkGz, networkTag, summary };
 }
 
 /* ---------- Alle Gebiete laden ---------- */
@@ -437,6 +470,15 @@ async function handle(req, res) {
       .map(f => ({ lat: Number(f.lat), lon: Number(f.lon), t: Number(f.t) || 0, acc: Number(f.acc) || 0 }));
     return json(res, 200, { ok: true, results: hit.g.handleFixes(hit.r.id, list), me: hit.g.runnerInfo(hit.r) });
   }
+  if (p === '/api/bonus/start' && req.method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { error: 'ungültiges JSON' }); }
+    const hit = findToken(body.token);
+    if (!hit) return json(res, 401, { error: 'unbekannter Token' });
+    const err = hit.g.startBonus(hit.r.id);
+    if (err) return json(res, 409, { error: err });
+    return json(res, 200, { ok: true, me: hit.g.runnerInfo(hit.r) });
+  }
   if (p === '/api/me' && req.method === 'GET') {
     const hit = findToken(q.get('token'));
     return hit ? json(res, 200, hit.g.runnerInfo(hit.r)) : json(res, 401, { error: 'unbekannter Token' });
@@ -449,7 +491,7 @@ async function handle(req, res) {
     if (!g) return json(res, 404, { error: 'unbekanntes Gebiet' });
     const { state } = g;
     if (p === '/api/admin/info' && req.method === 'GET') {
-      return json(res, 200, { active: activeSlug, area: g.AREA, slug: g.slug, areas: Array.from(games.values()).map(x => x.summary()), game: state.game, minutes: GAME_MIN, delay: DELAY_S, maxPlayers: MAX_PLAYERS, runners: state.runners.map(r => Object.assign({ token: r.token }, g.runnerInfo(r))) });
+      return json(res, 200, { active: activeSlug, area: g.AREA, slug: g.slug, areas: Array.from(games.values()).map(x => x.summary()), game: state.game, minutes: GAME_MIN, bonus: state.bonus, delay: DELAY_S, maxPlayers: MAX_PLAYERS, runners: state.runners.map(r => Object.assign({ token: r.token }, g.runnerInfo(r))) });
     }
     if (req.method !== 'POST') return json(res, 405, { error: 'nur POST' });
     if (p === '/api/admin/start') {
@@ -470,6 +512,23 @@ async function handle(req, res) {
     } else if (p === '/api/admin/active') {
       if (!games.has(g.slug)) return json(res, 404, { error: 'unbekanntes Gebiet' });
       if (activeSlug !== g.slug) setActive(g.slug);
+    } else if (p === '/api/admin/bonus') {
+      let body = {};
+      try { body = JSON.parse((await readBody(req)) || '{}'); } catch (e) { return json(res, 400, { error: 'ungültiges JSON' }); }
+      if (body.enabled !== undefined) state.bonus.enabled = !!body.enabled;
+      if (body.minutes !== undefined) {
+        const m = Number(body.minutes);
+        if (!(m >= 1 && m <= 60)) return json(res, 400, { error: 'Die Bonuszeit muss zwischen 1 und 60 Minuten liegen' });
+        state.bonus.minutes = Math.round(m * 10) / 10;
+      }
+      g.bonusBroadcast();
+    } else if (p === '/api/admin/bonus-start') {
+      let body = {};
+      try { body = JSON.parse((await readBody(req)) || '{}'); } catch (e) { return json(res, 400, { error: 'ungültiges JSON' }); }
+      const id = Number(body.id);
+      if (!(id >= 0 && id < state.runners.length)) return json(res, 400, { error: 'unbekannter Läufer' });
+      const err = g.startBonus(id);
+      if (err) return json(res, 409, { error: err });
     } else if (p === '/api/admin/players') {
       if (state.game.status !== 'waiting') return json(res, 409, { error: 'Die Spielerzahl lässt sich nur vor dem Start ändern (erst zurücksetzen)' });
       let body = {};

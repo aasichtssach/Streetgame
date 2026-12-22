@@ -75,6 +75,20 @@
   </section>
 
   <section class="card">
+    <h2>Klau-Bonus</h2>
+    <div class="row">
+      <label for="bonus-on" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="bonus-on"> Jeder Läufer darf einmal Abschnitte klauen</label>
+    </div>
+    <div class="row">
+      <label for="bonus-min">Dauer in Minuten</label>
+      <input type="text" inputmode="decimal" id="bonus-min" value="5" style="width:70px">
+      <button type="button" id="bonus-save">Speichern</button>
+      <span class="stat" id="bonus-note"></span>
+    </div>
+    <p class="stat">Startet ein Läufer seinen Bonus (auf seiner Läufer-Seite oder hier), darf er in dieser Zeit Abschnitte anderer Läufer übernehmen. Dazu muss er sie wie üblich ablaufen. Die Hauptseite zeigt den Countdown.</p>
+  </section>
+
+  <section class="card">
     <h2>Spiel</h2>
     <p id="status" class="msg">Lade …</p>
     <div class="row">
@@ -137,6 +151,21 @@
     try { var q = qrcode(0, 'M'); q.addData(traccarLink(token)); q.make(); el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
     catch (e) { el.textContent = 'QR-Code nicht möglich'; }
   }
+  var lastInfo = null;
+  function mmss(ms) { var t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
+  function renderBonus(info) {
+    var b = info.bonus || { enabled: false, minutes: 5, runners: {} };
+    if (!$('bonus-on').dataset.set) { $('bonus-on').checked = !!b.enabled; $('bonus-min').value = String(b.minutes); $('bonus-on').dataset.set = '1'; }
+    $('bonus-note').textContent = b.enabled ? 'An' : 'Aus';
+    var running = info.game.status === 'running', t = Date.now();
+    info.runners.forEach(function (r, i) {
+      var w = b.runners[i], el = $('bst-' + i), btn = document.querySelector('.bstart[data-i="' + i + '"]');
+      if (!el) return;
+      el.textContent = !b.enabled ? '' : w ? (t < w.end ? 'Bonus läuft noch ' + mmss(w.end - t) : 'Bonus benutzt') : 'Bonus bereit';
+      btn.disabled = !b.enabled || !!w || !running;
+    });
+  }
+  setInterval(function () { if (lastInfo) renderBonus(lastInfo); }, 1000);
   function render(info) {
     var g = info.game;
     if (!area) area = info.slug;
@@ -172,9 +201,11 @@
           row('OwnTracks-URL', origin + '/owntracks?token=' + r.token, 'ot-' + i) + '</div>' +
           '<div class="qrbox"><div class="qr" id="qr-' + i + '" role="img" aria-label="QR-Code für ' + r.name.replace(/"/g, '') + '"></div>' +
           '<p>Mit dem Handy-Foto scannen: Traccar Client öffnet sich und trägt Server, Kennung und Intervall ein. <a href="' + traccarLink(r.token) + '" id="tl-' + i + '">Link zum Antippen</a></p></div>' +
-          '<div class="stat" id="stat-' + i + '"></div></div>';
+          '<div class="stat" id="stat-' + i + '"></div>' +
+          '<div class="row"><button type="button" class="bstart" data-i="' + i + '">Bonus starten</button><span class="stat" id="bst-' + i + '"></span></div></div>';
       }).join('');
     }
+    lastInfo = info; renderBonus(info);
     info.runners.forEach(function (r, i) {
       if (!$('qr-' + i).firstChild) drawQr(i, r.token);
       $('stat-' + i).textContent = r.meters.toLocaleString('de-CH') + ' m · ' + r.fixes + ' Positionen · abgewiesen: ' +
@@ -200,7 +231,7 @@
   });
   $('area').addEventListener('change', function () {
     area = $('area').value;
-    $('minutes').dataset.set = ''; $('count').dataset.set = ''; $('runners').dataset.sig = '';
+    $('minutes').dataset.set = ''; $('count').dataset.set = ''; $('bonus-on').dataset.set = ''; $('runners').dataset.sig = '';
     try { var u = new URL(location.href); u.searchParams.set('area', area); history.replaceState(null, '', u); } catch (e) {}
     load();
   });
@@ -214,6 +245,14 @@
   $('save').addEventListener('click', function () {
     var n = Array.prototype.map.call(document.querySelectorAll('[id^="name-"]'), function (el) { return el.value; });
     api('names', { names: n }).then(function () { say('Namen gespeichert.', 'ok'); }).catch(function (e) { say(e.message, 'err'); });
+  });
+  $('bonus-save').addEventListener('click', function () {
+    api('bonus', { enabled: $('bonus-on').checked, minutes: Number(String($('bonus-min').value).replace(',', '.')) })
+      .then(load).catch(function (e) { $('status').textContent = 'Fehler: ' + e.message; $('status').className = 'msg err'; });
+  });
+  $('runners').addEventListener('click', function (e) {
+    var b = e.target.closest('.bstart'); if (!b) return;
+    api('bonus-start', { id: Number(b.dataset.i) }).then(load).catch(function (er) { $('status').textContent = 'Fehler: ' + er.message; $('status').className = 'msg err'; });
   });
   $('setactive').addEventListener('click', function () {
     api('active', {}).then(load).catch(function (e) { $('status').textContent = 'Fehler: ' + e.message; $('status').className = 'msg err'; });

@@ -264,9 +264,11 @@ function createGame(slug, file) {
     queue.length = 0; pending = []; recount();
     rt.forEach(R => { R.last = null; R.masks.clear(); R.fixes = 0; R.rejected = { accuracy: 0, speed: 0, old: 0 }; });
   }
-  const networkGz = zlib.gzipSync(fs.readFileSync(file));
+  const networkRaw = fs.readFileSync(file);
+  const networkGz = zlib.gzipSync(networkRaw);
+  const networkTag = '"' + require('crypto').createHash('sha1').update(networkRaw).digest('hex').slice(0, 16) + '"';
   const summary = () => ({ slug, name: AREA, km: Math.round(G.totalLen / 100) / 10, chunks: G.totalChunks, status: state.game.status, runners: state.runners.length, endsAt: state.game.endsAt, clients: clients.size });
-  return { slug, file, NET, AREA, G, state, rt, meters, owner, clients, MAX: MAX_PLAYERS, snapshot, send, handleFixes, processFix, matchSample, proj, byToken, runnerInfo, setPlayerCount, resetGame, endGame, save, markDirty: () => { dirty = true; }, networkGz, summary };
+  return { slug, file, NET, AREA, G, state, rt, meters, owner, clients, MAX: MAX_PLAYERS, snapshot, send, handleFixes, processFix, matchSample, proj, byToken, runnerInfo, setPlayerCount, resetGame, endGame, save, markDirty: () => { dirty = true; }, networkGz, networkTag, summary };
 }
 
 /* ---------- Alle Gebiete laden ---------- */
@@ -298,7 +300,23 @@ const ADMIN_KEY = process.env.ADMIN_KEY || DEFAULT.state.admin;
 games.forEach(g => { g.state.admin = ADMIN_KEY; });
 const isAdmin = key => key && key === ADMIN_KEY;
 
-const gameFor = q => { const a = q.get('area'); return a ? games.get(a.toLowerCase()) : DEFAULT; };
+/* Aktive Karte: die zeigt die Hauptseite allen. Nur die Verwaltung (mit Schlüssel) kann sie wechseln. */
+const ACTIVE_FILE = path.join(DATA_DIR, 'aktiv.json');
+let activeSlug = defaultSlug;
+try { const a = JSON.parse(fs.readFileSync(ACTIVE_FILE, 'utf8')).slug; if (games.has(a)) activeSlug = a; } catch (e) { /* Standard */ }
+function setActive(slug) {
+  activeSlug = slug;
+  try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(ACTIVE_FILE, JSON.stringify({ slug })); } catch (e) { console.error('aktiv.json:', e.message); }
+  /* Offene Hauptseiten der Zuschauer laden neu und zeigen dann die neue Karte */
+  games.forEach(g => g.clients.forEach(ws => { if (!ws.admin) g.send(ws, { type: 'reload' }); }));
+}
+
+/* Öffentlich gibt es nur die aktive Karte. ?area= gilt nur zusammen mit dem Verwaltungsschlüssel (Vorschau und Verwaltung). */
+const gameFor = q => {
+  const a = q.get('area');
+  if (a && isAdmin(q.get('key'))) return games.get(a.toLowerCase());
+  return games.get(activeSlug);
+};
 function findToken(tok) {
   if (!tok) return null;
   for (const g of games.values()) { const r = g.byToken(tok); if (r) return { g, r }; }
@@ -348,14 +366,17 @@ async function handle(req, res) {
   if (p === '/network.json' && req.method === 'GET') {
     const g = gameFor(q);
     if (!g) return json(res, 404, { error: 'unbekanntes Gebiet' });
-    const headers = { 'Content-Type': MIME['.json'], 'Cache-Control': 'public, max-age=3600' };
+    /* Immer beim Server nachfragen (ETag), damit nach einer neuen Version nie eine alte Karte erscheint */
+    const headers = { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache', 'ETag': g.networkTag, 'Vary': 'Accept-Encoding' };
+    if (req.headers['if-none-match'] === g.networkTag) { res.writeHead(304, headers); return res.end(); }
     if (/gzip/.test(req.headers['accept-encoding'] || '')) { headers['Content-Encoding'] = 'gzip'; res.writeHead(200, headers); return res.end(g.networkGz); }
     res.writeHead(200, headers);
     return fs.createReadStream(g.file).pipe(res);
   }
   if (p === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (p === '/api/areas' && req.method === 'GET') {
-    return json(res, 200, { default: defaultSlug, areas: Array.from(games.values()).map(g => g.summary()) });
+    const all = isAdmin(q.get('key'));
+    return json(res, 200, { default: activeSlug, areas: all ? Array.from(games.values()).map(g => g.summary()) : [games.get(activeSlug).summary()] });
   }
   if (p === '/api/state' && req.method === 'GET') {
     const g = gameFor(q);
@@ -428,7 +449,7 @@ async function handle(req, res) {
     if (!g) return json(res, 404, { error: 'unbekanntes Gebiet' });
     const { state } = g;
     if (p === '/api/admin/info' && req.method === 'GET') {
-      return json(res, 200, { area: g.AREA, slug: g.slug, areas: Array.from(games.values()).map(x => x.summary()), game: state.game, minutes: GAME_MIN, delay: DELAY_S, maxPlayers: MAX_PLAYERS, runners: state.runners.map(r => Object.assign({ token: r.token }, g.runnerInfo(r))) });
+      return json(res, 200, { active: activeSlug, area: g.AREA, slug: g.slug, areas: Array.from(games.values()).map(x => x.summary()), game: state.game, minutes: GAME_MIN, delay: DELAY_S, maxPlayers: MAX_PLAYERS, runners: state.runners.map(r => Object.assign({ token: r.token }, g.runnerInfo(r))) });
     }
     if (req.method !== 'POST') return json(res, 405, { error: 'nur POST' });
     if (p === '/api/admin/start') {
@@ -446,6 +467,9 @@ async function handle(req, res) {
       let body = {};
       try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { error: 'ungültiges JSON' }); }
       (body.names || []).slice(0, state.runners.length).forEach((n, i) => { if (typeof n === 'string' && n.trim()) state.runners[i].name = n.trim().slice(0, 18); });
+    } else if (p === '/api/admin/active') {
+      if (!games.has(g.slug)) return json(res, 404, { error: 'unbekanntes Gebiet' });
+      if (activeSlug !== g.slug) setActive(g.slug);
     } else if (p === '/api/admin/players') {
       if (state.game.status !== 'waiting') return json(res, 409, { error: 'Die Spielerzahl lässt sich nur vor dem Start ändern (erst zurücksetzen)' });
       let body = {};
@@ -477,6 +501,7 @@ server.on('upgrade', (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, ws => {
     ws.alive = true;
     ws.on('pong', () => { ws.alive = true; });
+    ws.admin = isAdmin(u.searchParams.get('key'));
     g.clients.add(ws);
     ws.on('close', () => g.clients.delete(ws));
     ws.on('error', () => g.clients.delete(ws));

@@ -64,6 +64,11 @@
       <span class="stat" id="areanote"></span>
     </div>
     <div class="row">
+      <span class="stat" id="activenote"></span>
+      <button type="button" id="setactive">Diese Karte auf der Hauptseite zeigen</button>
+      <a id="viewlink" href="#" target="_blank" rel="noopener">Karte ansehen</a>
+    </div>
+    <div class="row">
       <label for="precise" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="precise"> Genauigkeit «Highest», Distanz 0 und Pufferung im QR-Code mitgeben</label>
       <span class="stat">Noch nicht mit der echten App geprüft. Ändert sich nichts in der App, stelle es dort von Hand ein.</span>
     </div>
@@ -141,6 +146,10 @@
       sel.innerHTML = info.areas.map(function (a) { return '<option value="' + a.slug + '">' + a.name + '</option>'; }).join('');
     }
     sel.value = info.slug;
+    var act = info.areas.filter(function (a) { return a.slug === info.active; })[0];
+    $('activenote').textContent = 'Die Hauptseite zeigt: ' + (act ? act.name : info.active);
+    $('setactive').disabled = info.slug === info.active;
+    $('viewlink').href = '/?area=' + encodeURIComponent(info.slug) + '&key=' + encodeURIComponent(key);
     $('areanote').textContent = info.areas.map(function (a) { return a.name + ': ' + (a.status === 'running' ? 'läuft' : a.status === 'ended' ? 'beendet' : 'wartet'); }).join(' · ');
     $('status').textContent = g.status === 'waiting' ? 'Wartet auf den Start.' :
       g.status === 'running' ? 'Läuft seit ' + new Date(g.startedAt).toLocaleTimeString('de-CH') + ', Ende um ' + new Date(g.endsAt).toLocaleTimeString('de-CH') + ' Uhr.' :
@@ -205,6 +214,9 @@
   $('save').addEventListener('click', function () {
     var n = Array.prototype.map.call(document.querySelectorAll('[id^="name-"]'), function (el) { return el.value; });
     api('names', { names: n }).then(function () { say('Namen gespeichert.', 'ok'); }).catch(function (e) { say(e.message, 'err'); });
+  });
+  $('setactive').addEventListener('click', function () {
+    api('active', {}).then(load).catch(function (e) { $('status').textContent = 'Fehler: ' + e.message; $('status').className = 'msg err'; });
   });
   $('setcount').addEventListener('click', function () {
     var n = Math.round(Number($('count').value));

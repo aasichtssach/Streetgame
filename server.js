@@ -26,6 +26,7 @@ const MAX_SPEED = (Number(process.env.MAX_KMH) || 25) / 3.6;   // schneller als 
 const MAX_ACCURACY = Number(process.env.MAX_ACCURACY) || 30;   // schlechtere Fixes werden verworfen (m)
 const SNAP = Number(process.env.SNAP_M) || 15;                 // so nah muss man an der Strasse sein (m)
 const MIN_BINS = 3;                                            // von 4 Teilstücken eines Abschnitts
+const SPEED_KEEP = 5000;                                       // Tempo-Verlauf je Läufer (Punkte, mind. 4 s Abstand)
 const MAX_BACKLOG_MS = 6 * 3600 * 1000;                        // nachgesendete Fixes bis 6 h alt
 
 /* ---------- Ein Spielgebiet: Netz, Zustand, Läufer, Karten-Clients ---------- */
@@ -33,7 +34,7 @@ function createGame(slug, file) {
   const NET = JSON.parse(fs.readFileSync(file, 'utf8'));
   /* ---------- Strassennetz laden ---------- */
   const AREA = NET.name || slug;
-  const G = NetBuild.build(NET, 40);
+  const G = NetBuild.build(NET);
   const KX = 111320 * Math.cos(NET.origin[0] * Math.PI / 180);
   const KY = 110540;
   const proj = (lat, lon) => [(lon - NET.origin[1]) * KX, (lat - NET.origin[0]) * KY];
@@ -114,7 +115,16 @@ function createGame(slug, file) {
   recount();
 
   if (!state.bonus || typeof state.bonus !== 'object') state.bonus = { enabled: false, minutes: 5, runners: {} };
-  const newRt = () => ({ last: null, masks: new Map(), smasks: new Map(), fixes: 0, rejected: { accuracy: 0, speed: 0, old: 0 } });
+  if (state.chunkM !== NetBuild.CHUNK_M) {       // Spielstand stammt von einer anderen Abschnittslänge: Abschnittsnummern passen nicht mehr
+    if (Object.keys(state.claims).length || state.game.status !== 'waiting') {
+      console.log(AREA + ': Abschnittslänge geändert, alter Spielstand wird zurückgesetzt');
+      state.game = { status: 'waiting', startedAt: null, endsAt: null, endedAt: null };
+      state.claims = {}; state.bonus.runners = {};
+      owner.fill(-1); claimTs.fill(0); recount();
+    }
+    state.chunkM = NetBuild.CHUNK_M;
+  }
+  const newRt = () => ({ last: null, v: null, vt: 0, hist: [], masks: new Map(), smasks: new Map(), fixes: 0, rejected: { accuracy: 0, speed: 0, old: 0 } });
   const rt = state.runners.map(newRt);
   let dirty = false;
   function save() {
@@ -137,7 +147,7 @@ function createGame(slug, file) {
   function broadcast(msg) { clients.forEach(ws => send(ws, msg)); }
   function deliver(msg) {
     if (msg.type === 'claims') for (let i = 0; i < msg.list.length; i += 2) visible.owner[msg.list[i]] = msg.list[i + 1];
-    if (msg.type === 'pos') visible.pos[msg.id] = { id: msg.id, x: msg.x, y: msg.y, t: msg.t };
+    if (msg.type === 'pos') visible.pos[msg.id] = { id: msg.id, x: msg.x, y: msg.y, t: msg.t, v: msg.v };
     broadcast(msg);
   }
   /* Ohne Verzögerung geht jede Meldung sofort an die Karten, sonst wartet sie DELAY_S Sekunden in der Warteschlange. */
@@ -162,6 +172,15 @@ function createGame(slug, file) {
     if (state.game.status === 'running' && Date.now() >= state.game.endsAt) endGame(state.game.endsAt);
   }, 1000).unref();
 
+  /* Tempo-Verlauf aller Läufer, auf höchstens 400 Punkte je Läufer ausgedünnt */
+  function speedInfo() {
+    return { now: Date.now(), startedAt: state.game.startedAt, runners: state.runners.map(r => {
+      const h = rt[r.id].hist, step = Math.max(1, Math.ceil(h.length / 400)), out = [];
+      for (let i = 0; i < h.length; i += step) out.push(h[i]);
+      if (h.length && out[out.length - 1] !== h[h.length - 1]) out.push(h[h.length - 1]);
+      return { id: r.id, name: r.name, hist: out };
+    }) };
+  }
   function snapshot() {
     const claims = [];
     for (let c = 0; c < G.totalChunks; c++) if (visible.owner[c] >= 0) claims.push(c, visible.owner[c]);
@@ -235,7 +254,21 @@ function createGame(slug, file) {
     if (prev && t <= prev.t) { R.rejected.old++; return 'old'; }
     R.last = { x, y, t };
     R.fixes++;
-    enqueue({ type: 'pos', id: r, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, t });
+    /* Tempo aus zwei aufeinanderfolgenden Fixes, geglättet; unter 1,5 km/h gilt als Stillstand (GPS-Zittern) */
+    let kmh = null;
+    if (prev) {
+      const dts = (t - prev.t) / 1000;
+      if (dts > 0 && dts <= 30) {
+        const raw = Math.hypot(x - prev.x, y - prev.y) / dts * 3.6;
+        kmh = R.v == null || t - R.vt > 30000 ? raw : R.v * 0.6 + raw * 0.4;
+        if (kmh < 1.5) kmh = 0;
+        kmh = Math.round(kmh * 10) / 10;
+        R.v = kmh; R.vt = t;
+        const lh = R.hist[R.hist.length - 1];
+        if (!lh || t - lh[0] >= 4000) { R.hist.push([t, kmh]); if (R.hist.length > SPEED_KEEP) R.hist.shift(); }
+      }
+    }
+    enqueue({ type: 'pos', id: r, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, t, v: kmh });
 
     const g = state.game;
     if (g.status === 'waiting') return 'waiting';
@@ -248,8 +281,8 @@ function createGame(slug, file) {
     if (prev) {
       const dt = (t - prev.t) / 1000, dist = Math.hypot(x - prev.x, y - prev.y);
       if (dist / dt > MAX_SPEED) { R.rejected.speed++; return 'speed'; }
-      if (dt <= 60 && dist > 1) {                  // Weg zwischen zwei Fixes in 8-m-Schritten abtasten
-        const n = Math.ceil(dist / 8);
+      if (dt <= 60 && dist > 1) {                  // Weg zwischen zwei Fixes in 2,5-m-Schritten abtasten (Teilstücke sind 5 m lang)
+        const n = Math.ceil(dist / 2.5);
         samples = [];
         for (let i = 1; i <= n; i++) {
           const k = i / n;
@@ -289,19 +322,19 @@ function createGame(slug, file) {
 
   const byToken = tok => state.runners.find(r => tok && r.token === tok);
   function runnerInfo(r) {
-    return { now: Date.now(), bonus: bonusInfo(), area: AREA, slug, id: r.id, name: r.name, meters: Math.round(meters[r.id]), game: state.game, fixes: rt[r.id].fixes, rejected: rt[r.id].rejected };
+    return { now: Date.now(), kmh: rt[r.id].v != null && Date.now() - rt[r.id].vt < 20000 ? rt[r.id].v : null, bonus: bonusInfo(), area: AREA, slug, id: r.id, name: r.name, meters: Math.round(meters[r.id]), game: state.game, fixes: rt[r.id].fixes, rejected: rt[r.id].rejected };
   }
   function resetGame() {
     state.game = { status: 'waiting', startedAt: null, endsAt: null, endedAt: null };
     state.claims = {}; state.bonus.runners = {}; owner.fill(-1); claimTs.fill(0); visible.owner.fill(-1); visible.pos = state.runners.map(() => null);
     queue.length = 0; pending = []; recount();
-    rt.forEach(R => { R.last = null; R.masks.clear(); R.smasks.clear(); R.fixes = 0; R.rejected = { accuracy: 0, speed: 0, old: 0 }; });
+    rt.forEach(R => { R.last = null; R.v = null; R.vt = 0; R.hist = []; R.masks.clear(); R.smasks.clear(); R.fixes = 0; R.rejected = { accuracy: 0, speed: 0, old: 0 }; });
   }
   const networkRaw = fs.readFileSync(file);
   const networkGz = zlib.gzipSync(networkRaw);
   const networkTag = '"' + require('crypto').createHash('sha1').update(networkRaw).digest('hex').slice(0, 16) + '"';
   const summary = () => ({ slug, name: AREA, km: Math.round(G.totalLen / 100) / 10, chunks: G.totalChunks, status: state.game.status, runners: state.runners.length, endsAt: state.game.endsAt, clients: clients.size });
-  return { slug, file, NET, AREA, G, state, rt, meters, owner, clients, MAX: MAX_PLAYERS, snapshot, send, handleFixes, processFix, matchSample, proj, byToken, runnerInfo, setPlayerCount, resetGame, startBonus, bonusBroadcast, endGame, save, markDirty: () => { dirty = true; }, networkGz, networkTag, summary };
+  return { slug, file, NET, AREA, G, state, rt, meters, owner, clients, MAX: MAX_PLAYERS, snapshot, speedInfo, send, handleFixes, processFix, matchSample, proj, byToken, runnerInfo, setPlayerCount, resetGame, startBonus, bonusBroadcast, endGame, save, markDirty: () => { dirty = true; }, networkGz, networkTag, summary };
 }
 
 /* ---------- Alle Gebiete laden ---------- */
@@ -410,6 +443,10 @@ async function handle(req, res) {
   if (p === '/api/areas' && req.method === 'GET') {
     const all = isAdmin(q.get('key'));
     return json(res, 200, { default: activeSlug, areas: all ? Array.from(games.values()).map(g => g.summary()) : [games.get(activeSlug).summary()] });
+  }
+  if (p === '/api/speed' && req.method === 'GET') {
+    const g = gameFor(q);
+    return g ? json(res, 200, g.speedInfo()) : json(res, 404, { error: 'unbekanntes Gebiet' });
   }
   if (p === '/api/state' && req.method === 'GET') {
     const g = gameFor(q);

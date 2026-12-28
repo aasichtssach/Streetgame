@@ -1,6 +1,6 @@
 # Strassenjagd: Live-Version
 
-Mehrere Läufer (1 bis 12, Standard 4, im Admin einstellbar) laufen durch ein Spielgebiet (mitgeliefert: Basel, Reigoldswil und Muttenz). Wer einen Strassenabschnitt (etwa 40 m) zuerst läuft, besitzt ihn. Die Live-Karte zeigt Besitz, Positionen und die Meter pro Läufer.
+Mehrere Läufer (1 bis 12, Standard 4, im Admin einstellbar) laufen durch ein Spielgebiet (mitgeliefert: Basel, Reigoldswil und Muttenz). Wer einen Strassenabschnitt (etwa 20 m) zuerst läuft, besitzt ihn. Die Live-Karte zeigt Besitz, Positionen und die Meter pro Läufer.
 
 Die Strassennetze stammen aus deinen OpenStreetMap-Exporten und liegen im Ordner `areas/`:
 

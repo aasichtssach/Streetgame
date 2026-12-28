@@ -28,6 +28,8 @@
   .who { color: var(--muted); margin: 4px 0 0; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
   .big { font-size: 56px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .spd { margin-top: 10px; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .spd .hint { font-size: 14px; font-weight: 400; margin-left: 4px; }
   .big small { font-size: 22px; color: var(--muted); margin-left: 4px; }
   button {
     font: inherit; height: 56px; border-radius: 8px; border: 1px solid var(--ink);
@@ -53,6 +55,7 @@
 
   <div class="card">
     <div class="big"><span id="meters">0</span><small>m gesammelt</small></div>
+    <div class="spd"><span id="kmh">–</span> km/h <span class="hint">aktuelles Tempo</span></div>
   </div>
 
   <div class="banner" id="problem" hidden></div>
@@ -118,12 +121,13 @@
       .catch(function (e) { problem(e.message); showBonus(); });
   });
   setInterval(showBonus, 1000);
+  function showKmh(v) { el('kmh').textContent = v == null ? '–' : v.toLocaleString('de-CH', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
   function me() {
     return fetch('/api/me?token=' + encodeURIComponent(token)).then(function (r) {
       if (!r.ok) throw new Error('Token ungültig');
       return r.json();
     }).then(function (m) {
-      el('title').textContent = 'Strassenjagd ' + (m.area || ''); el('who').textContent = m.name; el('meters').textContent = m.meters.toLocaleString('de-CH'); status(m.game);
+      el('title').textContent = 'Strassenjagd ' + (m.area || ''); el('who').textContent = m.name; el('meters').textContent = m.meters.toLocaleString('de-CH'); showKmh(m.kmh); status(m.game);
       myId = m.id; myBonus = m.bonus; skew = m.now - Date.now(); showBonus();
     });
   }
@@ -143,7 +147,7 @@
         var last = res.results[res.results.length - 1];
         el('last').textContent = REASONS[last] || last;
         el('last').className = last === 'ok' ? 'ok' : (last === 'speed' || last === 'accuracy' ? 'warn' : '');
-        el('meters').textContent = res.me.meters.toLocaleString('de-CH'); status(res.me.game); myId = res.me.id; myBonus = res.me.bonus; showBonus();
+        el('meters').textContent = res.me.meters.toLocaleString('de-CH'); showKmh(res.me.kmh); status(res.me.game); myId = res.me.id; myBonus = res.me.bonus; showBonus();
         problem('');
       })
       .catch(function () { queue = batch.concat(queue).slice(0, 2000); problem('Keine Verbindung zum Server. Die Positionen werden nachgesendet.'); })

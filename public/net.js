@@ -1,11 +1,12 @@
-/* Zerlegt das Strassennetz (network.json) in Abschnitte von etwa 40 m.
+/* Zerlegt das Strassennetz (network.json) in Abschnitte von etwa 20 m (CHUNK_M).
    Wird vom Server und von der Karte benutzt, damit beide dieselben Abschnittsnummern sehen. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.NetBuild = factory();
 }(typeof self !== 'undefined' ? self : this, function () {
+  var CHUNK_M = 20;   // Länge eines Abschnitts in Metern; Server und Karte müssen dieselbe nehmen
   function build(NET, CHUNK) {
-    CHUNK = CHUNK || 40;
+    CHUNK = CHUNK || CHUNK_M;
     var chunkOff = [0], chunkPts = [], chunkLen = [];
     var totalChunks = 0, totalLen = 0;
     var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -51,5 +52,5 @@
       bounds: { x0: x0, x1: x1, y0: y0, y1: y1 }
     };
   }
-  return { build: build };
+  return { build: build, CHUNK_M: CHUNK_M };
 }));

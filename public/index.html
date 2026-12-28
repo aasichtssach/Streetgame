@@ -279,6 +279,26 @@
     font-weight: 600;
     color: var(--muted);
   }
+  .runner .m .kmh {
+    margin-left: 10px;
+    font-family: var(--f-body);
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .runners.dense .runner .m .kmh { font-size: 13px; margin-left: 6px; }
+  .speedbox { margin: 10px 0 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .speedbox summary { cursor: pointer; padding: 9px 12px; font-weight: 600; font-size: 14px; list-style-position: inside; }
+  .speedbox summary:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+  .speedbox .sbody { padding: 0 12px 12px; }
+  .speedbox .rng { display: flex; gap: 6px; margin: 0 0 8px; }
+  .speedbox .rng button { font: inherit; font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--fg); cursor: pointer; }
+  .speedbox .rng button[aria-pressed="true"] { background: var(--ink); color: var(--ink-fg); border-color: var(--ink); }
+  .speedbox canvas { display: block; width: 100%; height: 170px; }
+  .speedbox .leg { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
+  .speedbox .leg i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; background: var(--c); vertical-align: -1px; }
+  .speedbox .none { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
   .runner .bar {
     height: 6px;
     border-radius: 3px;
@@ -292,6 +312,7 @@
     background: var(--rc);
   }
   .bonusbar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--ink); color: var(--ink-fg); font-weight: 600; font-size: 14px; }
+  .bonusbar[hidden] { display: none; }
   .bonusbar .t { font-variant-numeric: tabular-nums; }
   .bonusbar i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: var(--c); box-shadow: 0 0 0 2px var(--ink-fg); }
   .runner .bn { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; min-height: 1.3em; color: var(--muted); }
@@ -375,6 +396,20 @@
     <div class="bonusbar" id="bonusbar" role="status" hidden></div>
 
     <ol class="runners" id="runners"></ol>
+
+    <details class="speedbox" id="speedbox">
+      <summary>Tempo-Verlauf</summary>
+      <div class="sbody">
+        <div class="rng" id="spdrng" role="group" aria-label="Zeitraum">
+          <button type="button" data-min="10" aria-pressed="false">10 Min</button>
+          <button type="button" data-min="30" aria-pressed="true">30 Min</button>
+          <button type="button" data-min="0" aria-pressed="false">Alles</button>
+        </div>
+        <canvas id="spdcv" role="img" aria-label="Verlauf der Geschwindigkeit je Läufer in km/h"></canvas>
+        <ul class="leg" id="spdleg"></ul>
+        <p class="none" id="spdnone" hidden>Noch keine Tempodaten. Sie erscheinen, sobald Läufer Positionen senden.</p>
+      </div>
+    </details>
 
     <div class="free"><span>Noch niemandem gehörend</span><b id="free"></b></div>
 
@@ -547,11 +582,11 @@
       li.innerHTML =
         '<div class="top"><span class="sw"></span><input type="text" readonly tabindex="-1" aria-label="Name von Läufer ' + (i + 1) + '">' +
         '<span class="rank"></span></div>' +
-        '<div class="m"><span class="mv">0</span><small>m</small></div>' +
+        '<div class="m"><span class="mv">0</span><small>m</small><span class="kmh"></span></div>' +
         '<div class="bar"><span></span></div><div class="pct"></div><div class="bn"></div>';
       list.appendChild(li);
       cards.push({ li: li, nm: li.querySelector('input'), mv: li.querySelector('.mv'), bar: li.querySelector('.bar span'),
-        pct: li.querySelector('.pct'), bn: li.querySelector('.bn'), rank: li.querySelector('.rank') });
+        pct: li.querySelector('.pct'), kmh: li.querySelector('.kmh'), bn: li.querySelector('.bn'), rank: li.querySelector('.rank') });
     }
   }
   var elClock = document.getElementById('clock'), elState = document.getElementById('state'),
@@ -747,7 +782,7 @@
     renderAreas(); dirty = true;
     fetch('/network.json' + akey()).then(function (r) { return r.json(); }).then(function (NET) {
       if (slug !== area) return;            // inzwischen anderes Gebiet gewählt
-      G = NetBuild.build(NET, 40);
+      G = NetBuild.build(NET);
       owner = new Int8Array(G.totalChunks).fill(-1);
       places = (NET.labels || []).filter(function (l) { return l[0] !== 'Hauptstrasse'; }).slice(0, 8);
       streets = (NET.streets || []).slice().sort(function (p, q) { return q[4] - p[4]; });
@@ -770,6 +805,70 @@
     var ok = qs.get('key') && areaList.some(function (a) { return a.slug === want; });
     loadArea(ok ? want : j.default);
   });
+
+  /* ---------- Tempo: aktuelle Anzeige und ausklappbares Diagramm ---------- */
+  function fmtK(v) { return v.toLocaleString('de-CH', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
+  function showSpeeds() {
+    for (var i = 0; i < cards.length; i++) {
+      var p = pos[i], fresh = p && p.v != null && now() - p.t < 20000;
+      cards[i].kmh.textContent = fresh ? fmtK(p.v) + ' km/h' : '– km/h';
+    }
+  }
+  var spdBox = document.getElementById('speedbox'), spdCv = document.getElementById('spdcv'), spdData = null, spdMin = 30, spdTimer = null;
+  function loadSpeed() {
+    fetch('/api/speed' + akey(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      spdData = d; drawSpeed();
+    }).catch(function () {});
+  }
+  function drawSpeed() {
+    if (!spdData || !spdBox.open) return;
+    var dpr = window.devicePixelRatio || 1, r = spdCv.getBoundingClientRect(), w = r.width, h = r.height;
+    if (!w) return;
+    spdCv.width = Math.round(w * dpr); spdCv.height = Math.round(h * dpr);
+    var cx = spdCv.getContext('2d'); cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, w, h);
+    var cs = getComputedStyle(document.documentElement), line = cs.getPropertyValue('--line').trim(), muted = cs.getPropertyValue('--muted').trim();
+    var tEnd = spdData.now + (Date.now() - spdFetched), tStart = spdMin ? tEnd - spdMin * 60000 : (spdData.startedAt || tEnd - 600000);
+    if (!spdMin) { spdData.runners.forEach(function (ru) { if (ru.hist.length) tStart = Math.min(tStart, ru.hist[0][0]); }); }
+    if (tEnd - tStart < 60000) tStart = tEnd - 60000;
+    var vmax = 12, any = false;
+    spdData.runners.forEach(function (ru) { ru.hist.forEach(function (q) { if (q[0] >= tStart) { any = true; vmax = Math.max(vmax, q[1]); } }); });
+    vmax = Math.ceil(vmax / 5) * 5;
+    document.getElementById('spdnone').hidden = any;
+    var L = 30, B = 20, T = 8, R = 8, pw = w - L - R, ph = h - T - B;
+    var X = function (t) { return L + (t - tStart) / (tEnd - tStart) * pw; }, Y = function (v) { return T + ph - v / vmax * ph; };
+    cx.font = '11px system-ui, sans-serif'; cx.lineWidth = 1; cx.strokeStyle = line; cx.fillStyle = muted;
+    cx.textAlign = 'right'; cx.textBaseline = 'middle';
+    for (var v = 0; v <= vmax; v += 5) { cx.beginPath(); cx.moveTo(L, Y(v) + .5); cx.lineTo(w - R, Y(v) + .5); cx.stroke(); cx.fillText(String(v), L - 4, Y(v)); }
+    cx.textBaseline = 'top'; cx.textAlign = 'center';
+    var span = (tEnd - tStart) / 60000, stepM = span <= 12 ? 3 : span <= 35 ? 10 : span <= 80 ? 20 : 30;
+    for (var m = 0; m <= span; m += stepM) { var tx = tEnd - m * 60000; if (tx < tStart) break; var xx = X(tx); cx.fillText(m === 0 ? 'jetzt' : '-' + m + ' min', Math.min(Math.max(xx, L + 14), w - R - 14), h - B + 4); }
+    spdData.runners.forEach(function (ru) {
+      cx.strokeStyle = cs.getPropertyValue('--r' + ru.id).trim(); cx.lineWidth = 2; cx.lineJoin = 'round'; cx.beginPath();
+      var started = false, last = null;
+      ru.hist.forEach(function (q) {
+        if (q[0] < tStart) return;
+        var gap = last && q[0] - last > 60000;                 // Lücke: Linie unterbrechen
+        if (!started || gap) { cx.moveTo(X(q[0]), Y(q[1])); started = true; } else cx.lineTo(X(q[0]), Y(q[1]));
+        last = q[0];
+      });
+      cx.stroke();
+    });
+    var leg = document.getElementById('spdleg'); leg.innerHTML = '';
+    spdData.runners.forEach(function (ru) {
+      var li = document.createElement('li'); li.innerHTML = '<i style="--c:var(--r' + ru.id + ')"></i>'; li.appendChild(document.createTextNode(ru.name)); leg.appendChild(li);
+    });
+  }
+  var spdFetched = Date.now();
+  function spdStart() { loadSpeed(); spdFetched = Date.now(); clearInterval(spdTimer); spdTimer = setInterval(function () { if (spdBox.open) { spdFetched = Date.now(); loadSpeed(); } }, 4000); }
+  spdBox.addEventListener('toggle', function () { if (spdBox.open) spdStart(); else clearInterval(spdTimer); });
+  document.getElementById('spdrng').addEventListener('click', function (ev) {
+    var b = ev.target.closest('button'); if (!b) return;
+    spdMin = +b.dataset.min;
+    this.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+    drawSpeed();
+  });
+  window.addEventListener('resize', drawSpeed);
+  setInterval(showSpeeds, 1000);
 
   setInterval(function () { dirty = true; updateUI(); }, 1000);
   function frame() { if (dirty || gliding()) { draw(); dirty = false; } requestAnimationFrame(frame); }

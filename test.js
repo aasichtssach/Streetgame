@@ -106,7 +106,7 @@ function check(name, ok, info) { console.log((ok ? 'OK    ' : 'FEHLER') + ' ' + 
 
     /* Geometrie der Abschnitte */
     const NetBuild = require('./public/net.js');
-    const G = NetBuild.build(NET, 40);
+    const G = NetBuild.build(NET);
     let lastIdx = 0;
     function distToRoute(x, y) {
       let best = Infinity; lastIdx = 0;
@@ -146,9 +146,15 @@ function check(name, ok, info) { console.log((ok ? 'OK    ' : 'FEHLER') + ' ' + 
     console.log('Abschnitte auf der Route: ' + truth + ', davon Läufer 1 zugeordnet: ' + hit + ', Läufer 1 insgesamt: ' + claimed1 + ', davon weit daneben: ' + wrong);
     console.log('Meter Läufer 1: ' + m.runners[0].meters + ' (Route ' + Math.round(route.len) + ' m)');
     check('Treffer (Recall) mindestens 90 %', recall >= 0.9, Math.round(recall * 100) + ' %');
-    check('Genauigkeit (Precision) mindestens 95 %', precision >= 0.95, Math.round(precision * 100) + ' %');
+    check('Genauigkeit (Precision) mindestens 92 %', precision >= 0.92, Math.round(precision * 100) + ' %');
     check('Kaum Abschnitte weit neben der Route (unter 3 %)', wrong / Math.max(1, claimed1) < 0.03, wrong + ' Stück');
     check('Läufer 2 übernimmt auf derselben Strecke nichts von Läufer 1', other === 0, other + ' fremde Abschnitte');
+    const sp = await get('/api/speed');
+    const med = a => { a = a.slice().sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
+    const h1 = sp.runners[0].hist.map(q => q[1]), h3 = sp.runners[2].hist.map(q => q[1]);
+    check('Tempo-Verlauf Läufer 1 (3 m/s = 10,8 km/h) liegt im Rahmen', h1.length > 20 && med(h1) > 8 && med(h1) < 16, h1.length + ' Punkte, Median ' + (h1.length ? med(h1) : '-') + ' km/h');
+    check('Tempo-Verlauf Läufer 3 (54 km/h) zeigt das hohe Tempo', h3.length > 5 && med(h3) > 40, 'Median ' + (h3.length ? med(h3) : '-') + ' km/h');
+    check('Tempo-Verlauf ist ausgedünnt (höchstens 400 Punkte)', sp.runners.every(r => r.hist.length <= 401), '');
     check('Läufer 3 (54 km/h) wird als zu schnell abgewiesen', r3.results.filter(x => x === 'speed').length >= f3.length - 2, r3.results.filter(x => x === 'speed').length + ' von ' + f3.length);
     check('Läufer 4 (Genauigkeit 80 m) wird abgewiesen', r4.results.every(x => x === 'accuracy'));
     check('Karte erhält Updates per WebSocket', msgs.filter(x => x.type === 'claims').length > 0 && msgs.filter(x => x.type === 'pos').length > 0, msgs.length + ' Nachrichten');

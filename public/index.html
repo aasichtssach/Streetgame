@@ -146,6 +146,17 @@
     cursor: pointer;
   }
   .zoom button:hover { border-color: var(--muted); }
+  .countdown {
+    position: absolute; inset: 0; z-index: 5; pointer-events: none;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    background: color-mix(in srgb, var(--map) 78%, transparent);
+    text-align: center;
+  }
+  .countdown[hidden] { display: none; }
+  .countdown b { font-family: var(--f-display); font-weight: 700; font-size: clamp(110px, 26vw, 300px); line-height: .9; font-variant-numeric: tabular-nums; color: var(--fg); }
+  .countdown b.go { color: var(--r0); }
+  .countdown span { font-size: clamp(18px, 2.6vw, 28px); font-weight: 600; color: var(--muted); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .livetag {
     position: absolute;
     top: 10px;
@@ -371,6 +382,8 @@
 <main class="app">
   <section class="stage" aria-label="Live-Übersichtskarte">
     <canvas id="map" role="img" aria-label="Karte mit den eroberten Strassenabschnitten der vier Läufer"></canvas>
+    <div class="countdown" id="countdown" aria-hidden="true" hidden><b id="cdnum">30</b><span id="cdtxt">Start in Sekunden</span></div>
+    <div class="sr" id="cdsr" role="status"></div>
     <div class="livetag" id="livetag"><i></i><span id="livetext">Verbinde</span></div>
     <div class="zoom">
       <button id="zin" aria-label="Hineinzoomen">+</button>
@@ -641,15 +654,15 @@
     }
     elFree.textContent = fmtM(total - claimed) + ' m';
     renderBonus();
-    var el = game.status === 'running' ? (now() - game.startedAt) / 1000
-      : game.status === 'ended' ? (game.endedAt - game.startedAt) / 1000 : 0;
+    var el = game.status === 'running' ? Math.max(0, (now() - game.startedAt) / 1000)
+      : game.status === 'ended' ? Math.max(0, (game.endedAt - game.startedAt) / 1000) : 0;
     elClock.textContent = fmtT(el);
     document.getElementById('clocklabel').textContent = game.endsAt && game.startedAt ? 'von ' + fmtT((game.endsAt - game.startedAt) / 1000) : 'Spielzeit';
     if (game.status === 'waiting') elState.textContent = 'Wartet auf den Start';
-    else if (game.status === 'running') elState.textContent = 'Läuft';
+    else if (game.status === 'running') elState.textContent = now() < game.startedAt ? 'Startet gleich' : 'Läuft';
     else elState.textContent = 'Beendet · ' + runners[order[0]].name + ' gewinnt';
     if (!connected) { elLiveText.textContent = 'Getrennt'; elLive.classList.remove('on'); }
-    else if (game.status === 'running') { elLiveText.textContent = 'Live'; elLive.classList.add('on'); }
+    else if (game.status === 'running' && now() >= game.startedAt) { elLiveText.textContent = 'Live'; elLive.classList.add('on'); }
     else { elLiveText.textContent = game.status === 'ended' ? 'Beendet' : 'Bereit'; elLive.classList.remove('on'); }
   }
 
@@ -805,6 +818,24 @@
     var ok = qs.get('key') && areaList.some(function (a) { return a.slug === want; });
     loadArea(ok ? want : j.default);
   });
+
+  /* ---------- Countdown vor dem Spielstart ---------- */
+  var cdBox = document.getElementById('countdown'), cdNum = document.getElementById('cdnum'), cdTxt = document.getElementById('cdtxt'),
+    cdSr = document.getElementById('cdsr'), cdShown = false, cdGoUntil = 0, cdSaid = -1;
+  function tickCountdown() {
+    var left = game.status === 'running' && game.startedAt ? (game.startedAt - now()) / 1000 : -1;
+    if (left > 0) {
+      var n = Math.ceil(left);
+      cdShown = true; cdBox.hidden = false; cdNum.className = ''; cdNum.textContent = String(n);
+      cdTxt.textContent = n === 1 ? 'Sekunde bis zum Start' : 'Sekunden bis zum Start';
+      if (n !== cdSaid && (n === 30 || n === 20 || n === 10 || n <= 5)) { cdSaid = n; cdSr.textContent = 'Start in ' + n + (n === 1 ? ' Sekunde' : ' Sekunden'); }
+    } else if (cdShown && game.status !== 'running') { cdShown = false; cdBox.hidden = true; cdSaid = -1;   // abgebrochen (beendet oder zurückgesetzt)
+    } else if (cdShown) {                      // Countdown gerade abgelaufen: kurz «LOS!» zeigen
+      cdShown = false; cdGoUntil = performance.now() + 1500; cdNum.textContent = 'LOS!'; cdNum.className = 'go'; cdTxt.textContent = 'Das Spiel läuft'; cdSr.textContent = 'Los!';
+    } else if (cdGoUntil && performance.now() > cdGoUntil) { cdGoUntil = 0; cdBox.hidden = true; cdSaid = -1; }
+    else if (!cdGoUntil) cdBox.hidden = true;
+  }
+  setInterval(tickCountdown, 200);
 
   /* ---------- Tempo: aktuelle Anzeige und ausklappbares Diagramm ---------- */
   function fmtK(v) { return v.toLocaleString('de-CH', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }

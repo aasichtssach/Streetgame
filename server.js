@@ -17,6 +17,7 @@ const NetBuild = require('./public/net.js');
 /* ---------- Einstellungen (per Umgebungsvariable änderbar) ---------- */
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const COUNTDOWN_S = process.env.COUNTDOWN_S === undefined ? 30 : Math.min(300, Math.max(0, Number(process.env.COUNTDOWN_S) || 0));   // Countdown vor dem Spielstart in Sekunden
 const GAME_MIN = Number(process.env.GAME_MINUTES) || 60;       // Spieldauer in Minuten
 const GRACE_MS = 10 * 60 * 1000;                               // nachgesendete Positionen zählen noch 10 Minuten nach dem Ende
 const DELAY_S = process.env.DELAY_S !== undefined ? Number(process.env.DELAY_S) : 0;   // Anzeige-Verzögerung in Sekunden (0 = live)
@@ -216,7 +217,7 @@ function createGame(slug, file) {
   /* Startet das Zeitfenster eines Läufers. Gibt einen Fehlertext zurück oder null. */
   function startBonus(r) {
     if (!state.bonus.enabled) return 'Der Klau-Bonus ist nicht eingeschaltet';
-    if (state.game.status !== 'running') return 'Der Bonus lässt sich nur im laufenden Spiel starten';
+    if (state.game.status !== 'running' || Date.now() < state.game.startedAt) return 'Der Bonus lässt sich nur im laufenden Spiel starten';
     if (state.bonus.runners[r]) return 'Dieser Läufer hat seinen Bonus schon benutzt';
     const t = Date.now();
     state.bonus.runners[r] = { start: t, end: Math.min(t + state.bonus.minutes * 60000, state.game.endsAt) };
@@ -528,14 +529,19 @@ async function handle(req, res) {
     if (!g) return json(res, 404, { error: 'unbekanntes Gebiet' });
     const { state } = g;
     if (p === '/api/admin/info' && req.method === 'GET') {
-      return json(res, 200, { active: activeSlug, area: g.AREA, slug: g.slug, areas: Array.from(games.values()).map(x => x.summary()), game: state.game, minutes: GAME_MIN, bonus: state.bonus, delay: DELAY_S, maxPlayers: MAX_PLAYERS, runners: state.runners.map(r => Object.assign({ token: r.token }, g.runnerInfo(r))) });
+      return json(res, 200, { active: activeSlug, area: g.AREA, slug: g.slug, areas: Array.from(games.values()).map(x => x.summary()), game: state.game, minutes: GAME_MIN, countdown: COUNTDOWN_S, bonus: state.bonus, delay: DELAY_S, maxPlayers: MAX_PLAYERS, runners: state.runners.map(r => Object.assign({ token: r.token }, g.runnerInfo(r))) });
     }
     if (req.method !== 'POST') return json(res, 405, { error: 'nur POST' });
     if (p === '/api/admin/start') {
       if (state.game.status !== 'waiting') return json(res, 409, { error: 'Spiel läuft schon oder ist beendet, erst zurücksetzen' });
-      let minutes = GAME_MIN;
-      try { const b = JSON.parse((await readBody(req)) || '{}'); if (Number(b.minutes) >= 0.02 && Number(b.minutes) <= 1440) minutes = Number(b.minutes); } catch (e) { /* Standarddauer */ }
-      const t0 = Date.now();
+      let minutes = GAME_MIN, cd = COUNTDOWN_S;
+      try {
+        const b = JSON.parse((await readBody(req)) || '{}');
+        if (Number(b.minutes) >= 0.02 && Number(b.minutes) <= 1440) minutes = Number(b.minutes);
+        if (b.countdown !== undefined && b.countdown !== null && Number(b.countdown) >= 0 && Number(b.countdown) <= 300) cd = Number(b.countdown);
+      } catch (e) { /* Standardwerte */ }
+      /* Das Spiel beginnt nach dem Countdown: Die Karten zählen von jetzt an herunter, Fixes vor dem Start zählen nicht */
+      const t0 = Date.now() + Math.round(cd * 1000);
       state.game = { status: 'running', startedAt: t0, endsAt: t0 + Math.round(minutes * 60000), endedAt: null };
     } else if (p === '/api/admin/end') {
       if (state.game.status !== 'running') return json(res, 409, { error: 'Spiel läuft nicht' });

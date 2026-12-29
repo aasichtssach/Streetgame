@@ -6,9 +6,12 @@ Die Strassennetze stammen aus deinen OpenStreetMap-Exporten und liegen im Ordner
 
 | Gebiet | Datei | Strassen | Abschnitte |
 |---|---|---|---|
-| Basel (Standard) | `areas/basel.json` | 308,5 km | 8'436 |
-| Reigoldswil | `areas/reigoldswil.json` | 34,7 km | rund 870 |
-| Muttenz | `areas/muttenz.json` | 89,0 km | rund 2200 |
+| Basel (Standard) | `areas/basel.json` | 308,5 km | 15'734 |
+| Reigoldswil | `areas/reigoldswil.json` | 34,7 km | 1'772 |
+| Muttenz | `areas/muttenz.json` | 30,9 km | 1'552 |
+| Muttenz Test | `areas/muttenz-test.json` | 12,3 km | 617 |
+
+«Muttenz Test» ist ein Ausschnitt aus der Muttenz-Karte zum Ausprobieren: der Block zwischen Tramstrasse, Hauptstrasse, Pfaffenmattweg/Baselstrasse, Grendelweg und Margelackerstrasse.
 
 Der Server lädt beim Start **alle** Dateien aus `areas/` gleichzeitig. Jedes Gebiet hat einen eigenen Spielstand (`data/state-<gebiet>.json`), eigene Läufer und eigene Tokens, und alle können parallel laufen. Welche Karte die Hauptseite zeigt, bestimmt nur die Verwaltung: Im Admin wählst du unter «Spielgebiet» eine Karte und klickst «Diese Karte auf der Hauptseite zeigen». Offene Hauptseiten laden dann von selbst neu. Die Wahl wird in `data/aktiv.json` gespeichert. Ohne Schlüssel sieht niemand die anderen Karten. Mit `/?area=muttenz&key=SCHLÜSSEL` siehst du eine andere Karte als Vorschau. Der Schlüssel ist für alle Gebiete derselbe.
 Ein Token gehört zu genau einem Gebiet. Die Handy-App braucht deshalb keine Gebietsangabe. `NETWORK_FILE` bestimmt nur noch das Standardgebiet, das ohne `?area=` angezeigt wird. Mit `AREAS=basel,muttenz` lädst du nur bestimmte Gebiete (spart Speicher).
@@ -125,3 +128,6 @@ Alle benannten Strassen sind in der Karte beschriftet, gedreht entlang der Stras
 
 ## Klau-Bonus
 In der Verwaltung gibt es den Schalter «Jeder Läufer darf einmal Abschnitte klauen» (Dauer einstellbar, Standard 5 Minuten). Ist er an, kann jeder Läufer einmal seinen Bonus starten, auf seiner Läufer-Seite (mit Bestätigung durch zweimaliges Tippen) oder durch den Spielleiter in der Verwaltung. Solange sein Zeitfenster läuft, übernimmt er Abschnitte anderer Läufer, wenn er sie wie üblich abläuft (mindestens drei von vier Teilstücken, und nur Teilstücke aus dem Zeitfenster zählen). Geklaute Abschnitte holt kein später nachgesendeter Zeitstempel zurück, doch ein anderer Läufer kann sie in seinem eigenen Bonus wieder klauen. Die Hauptseite zeigt oben die laufenden Countdowns und an jeder Läuferkarte «Bonus bereit», den Countdown oder «Bonus benutzt». Beim Zurücksetzen des Spiels werden die Bonus-Fenster gelöscht, die Einstellung bleibt.
+
+## Countdown beim Start
+Startet die Verwaltung das Spiel, zählt die Hauptseite zuerst 30 Sekunden herunter (grosse Zahl über der Karte, am Ende «LOS!»). Die Spielzeit beginnt erst nach dem Countdown, Positionen davor zählen nicht. In der Verwaltung gibt es dafür das Feld «Countdown in Sekunden» (0 bis 300). Die Voreinstellung lässt sich mit der Umgebungsvariable `COUNTDOWN_S` ändern.

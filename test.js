@@ -21,8 +21,8 @@ const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.
 /* Route: Zufallsweg über ca. 1500 m ohne Umkehr */
 const adj = NET.nodes.map(() => []);
 NET.edges.forEach((e, i) => { adj[e[0]].push(i); adj[e[1]].push(i); });
-function makeRoute(target) {
-  for (let tries = 0; tries < 50; tries++) {
+function makeRoute(target, avoid) {   // avoid: Liste früherer Routen, die sich nicht mit der neuen berühren dürfen (kleine Karten)
+  for (let tries = 0; tries < 400; tries++) {
     let node = Math.floor(rnd() * NET.nodes.length), last = -1, pts = [], len = 0, ok = true;
     while (len < target) {
       const opts = adj[node].filter(i => i !== last);
@@ -35,6 +35,7 @@ function makeRoute(target) {
       seg.forEach((p, k) => { if (pts.length && k === 0) return; if (pts.length) len += Math.hypot(p[0] - pts[pts.length - 1][0], p[1] - pts[pts.length - 1][1]); pts.push(p); });
       last = ei; node = fwd ? e[1] : e[0];
     }
+    if (ok && avoid && avoid.some(a => a.pts.some(q => pts.some(p => Math.hypot(p[0] - q[0], p[1] - q[1]) < 25)))) ok = false;
     if (ok) return { pts, len };
   }
   throw new Error('keine Route gefunden');
@@ -63,7 +64,7 @@ function check(name, ok, info) { console.log((ok ? 'OK    ' : 'FEHLER') + ' ' + 
 
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sj-'));
-  const srv = spawn(process.execPath, ['server.js'], { env: Object.assign({}, process.env, { PORT, NETWORK_FILE: NETFILE, DATA_DIR: dir, DELAY_S: '0', ADMIN_KEY: KEY }), stdio: ['ignore', 'pipe', 'inherit'] });
+  const srv = spawn(process.execPath, ['server.js'], { env: Object.assign({}, process.env, { PORT, NETWORK_FILE: NETFILE, DATA_DIR: dir, DELAY_S: '0', COUNTDOWN_S: '0', ADMIN_KEY: KEY }), stdio: ['ignore', 'pipe', 'inherit'] });
   try {
     for (let i = 0; i < 50; i++) { try { await get('/api/state'); break; } catch (e) { await sleep(100); } }
     const info = await get('/api/admin/info?key=' + KEY);
@@ -161,7 +162,7 @@ function check(name, ok, info) { console.log((ok ? 'OK    ' : 'FEHLER') + ' ' + 
 
     /* Rückwirkende Fixes: Läufer 2 sendet nachträglich Fixes mit früherem Zeitstempel auf einer neuen Strecke,
        Läufer 1 danach mit späterem. Der frühere Zeitstempel muss gewinnen. */
-    const route2 = makeRoute(500);
+    const route2 = makeRoute(500, [route]);
     const early = walk(route2, 3.0, 5, 4, t0 + 100000);
     const late = walk(route2, 3.0, 5, 4, t0 + 900000);
     await post('/api/fix', { token: tok[0], fixes: late });
@@ -228,7 +229,7 @@ function check(name, ok, info) { console.log((ok ? 'OK    ' : 'FEHLER') + ' ' + 
     check('Position von Läufer 6 kommt sofort auf der Karte an', lr.status === 200 && rx && rx._rx - sent < 300, rx ? (rx._rx - sent) + ' ms' : 'keine Meldung');
 
     /* Läufer 6 läuft eine Strecke und bekommt Abschnitte */
-    const route6 = makeRoute(500);
+    const route6 = makeRoute(500, [route, route2]);
     await post('/api/fix', { token: tok6[5], fixes: walk(route6, 3.0, 2, 3, Date.now() + 2000) });
     await sleep(800);
     const st6 = await get('/api/state');

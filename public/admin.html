@@ -94,6 +94,8 @@
     <div class="row">
       <label for="minutes">Dauer in Minuten</label>
       <input type="text" inputmode="numeric" id="minutes" value="60" style="width:80px">
+      <label for="cd">Countdown in Sekunden</label>
+      <input type="text" inputmode="numeric" id="cd" value="30" style="width:60px">
       <button class="primary" id="start">Spiel starten</button>
       <button id="end">Spiel beenden</button>
       <button class="danger" id="reset">Zurücksetzen</button>
@@ -181,8 +183,10 @@
     $('viewlink').href = '/?area=' + encodeURIComponent(info.slug) + '&key=' + encodeURIComponent(key);
     $('areanote').textContent = info.areas.map(function (a) { return a.name + ': ' + (a.status === 'running' ? 'läuft' : a.status === 'ended' ? 'beendet' : 'wartet'); }).join(' · ');
     $('status').textContent = g.status === 'waiting' ? 'Wartet auf den Start.' :
+      g.status === 'running' && Date.now() < g.startedAt ? 'Countdown läuft, Start um ' + new Date(g.startedAt).toLocaleTimeString('de-CH') + ' Uhr.' :
       g.status === 'running' ? 'Läuft seit ' + new Date(g.startedAt).toLocaleTimeString('de-CH') + ', Ende um ' + new Date(g.endsAt).toLocaleTimeString('de-CH') + ' Uhr.' :
       'Beendet am ' + new Date(g.endedAt).toLocaleString('de-CH') + '.';
+    if (!$('cd').dataset.set) { $('cd').value = String(info.countdown === undefined ? 30 : info.countdown); $('cd').dataset.set = '1'; }
     if (!$('minutes').dataset.set) { $('minutes').value = String(info.minutes || 60); $('minutes').dataset.set = '1'; }
     $('start').disabled = g.status !== 'waiting'; $('end').disabled = g.status !== 'running';
     $('u-osmand').textContent = origin + '/osmand';
@@ -231,11 +235,11 @@
   });
   $('area').addEventListener('change', function () {
     area = $('area').value;
-    $('minutes').dataset.set = ''; $('count').dataset.set = ''; $('bonus-on').dataset.set = ''; $('runners').dataset.sig = '';
+    $('minutes').dataset.set = ''; $('cd').dataset.set = ''; $('count').dataset.set = ''; $('bonus-on').dataset.set = ''; $('runners').dataset.sig = '';
     try { var u = new URL(location.href); u.searchParams.set('area', area); history.replaceState(null, '', u); } catch (e) {}
     load();
   });
-  $('start').addEventListener('click', function () { api('start', { minutes: Number($('minutes').value.replace(',', '.')) || undefined }).then(function () { say('Spiel gestartet.', 'ok'); return load(); }).catch(function (e) { say(e.message, 'err'); }); });
+  $('start').addEventListener('click', function () { api('start', { minutes: Number($('minutes').value.replace(',', '.')) || undefined, countdown: $('cd').value.trim() === '' ? undefined : Number($('cd').value.replace(',', '.')) }).then(function () { say('Spiel gestartet.', 'ok'); return load(); }).catch(function (e) { say(e.message, 'err'); }); });
   $('end').addEventListener('click', function () { api('end', {}).then(function () { say('Spiel beendet.', 'ok'); return load(); }).catch(function (e) { say(e.message, 'err'); }); });
   $('reset').addEventListener('click', function () {
     if (!resetArmed) { resetArmed = true; $('reset').textContent = 'Sicher? Alle Abschnitte werden gelöscht'; setTimeout(function () { resetArmed = false; $('reset').textContent = 'Zurücksetzen'; }, 5000); return; }

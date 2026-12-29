@@ -64,7 +64,7 @@ function check(name, ok, info) { console.log((ok ? 'OK    ' : 'FEHLER') + ' ' + 
 
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sj-'));
-  const srv = spawn(process.execPath, ['server.js'], { env: Object.assign({}, process.env, { PORT, NETWORK_FILE: NETFILE, DATA_DIR: dir, DELAY_S: '0', ADMIN_KEY: KEY }), stdio: ['ignore', 'pipe', 'inherit'] });
+  const srv = spawn(process.execPath, ['server.js'], { env: Object.assign({}, process.env, { PORT, NETWORK_FILE: NETFILE, DATA_DIR: dir, DELAY_S: '0', COUNTDOWN_S: '0', ADMIN_KEY: KEY }), stdio: ['ignore', 'pipe', 'inherit'] });
   try {
     for (let i = 0; i < 50; i++) { try { await get('/api/state'); break; } catch (e) { await sleep(100); } }
     const info = await get('/api/admin/info?key=' + KEY);

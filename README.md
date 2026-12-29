@@ -128,3 +128,6 @@ Alle benannten Strassen sind in der Karte beschriftet, gedreht entlang der Stras
 
 ## Klau-Bonus
 In der Verwaltung gibt es den Schalter «Jeder Läufer darf einmal Abschnitte klauen» (Dauer einstellbar, Standard 5 Minuten). Ist er an, kann jeder Läufer einmal seinen Bonus starten, auf seiner Läufer-Seite (mit Bestätigung durch zweimaliges Tippen) oder durch den Spielleiter in der Verwaltung. Solange sein Zeitfenster läuft, übernimmt er Abschnitte anderer Läufer, wenn er sie wie üblich abläuft (mindestens drei von vier Teilstücken, und nur Teilstücke aus dem Zeitfenster zählen). Geklaute Abschnitte holt kein später nachgesendeter Zeitstempel zurück, doch ein anderer Läufer kann sie in seinem eigenen Bonus wieder klauen. Die Hauptseite zeigt oben die laufenden Countdowns und an jeder Läuferkarte «Bonus bereit», den Countdown oder «Bonus benutzt». Beim Zurücksetzen des Spiels werden die Bonus-Fenster gelöscht, die Einstellung bleibt.
+
+## Countdown beim Start
+Startet die Verwaltung das Spiel, zählt die Hauptseite zuerst 30 Sekunden herunter (grosse Zahl über der Karte, am Ende «LOS!»). Die Spielzeit beginnt erst nach dem Countdown, Positionen davor zählen nicht. In der Verwaltung gibt es dafür das Feld «Countdown in Sekunden» (0 bis 300). Die Voreinstellung lässt sich mit der Umgebungsvariable `COUNTDOWN_S` ändern.

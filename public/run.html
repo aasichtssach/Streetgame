@@ -96,7 +96,8 @@
   function problem(msg) { el('problem').hidden = !msg; el('problem').textContent = msg || ''; }
   function status(g) {
     var rest = g.endsAt ? Math.max(0, Math.round((g.endsAt - Date.now()) / 60000)) : null;
-    el('game').textContent = g.status === 'running' ? 'läuft' + (rest !== null ? ', noch ca. ' + rest + ' min' : '') : g.status === 'ended' ? 'beendet' : 'wartet auf Start';
+    var toStart = g.status === 'running' && g.startedAt ? Math.ceil((g.startedAt - (Date.now() + skew)) / 1000) : 0;
+    el('game').textContent = toStart > 0 ? 'startet in ' + toStart + ' s' : g.status === 'running' ? 'läuft' + (rest !== null ? ', noch ca. ' + rest + ' min' : '') : g.status === 'ended' ? 'beendet' : 'wartet auf Start';
   }
   var skew = 0, myId = -1, myBonus = null, armed = 0;
   function mmss(ms) { var t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }

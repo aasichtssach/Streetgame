@@ -9,7 +9,7 @@ Die Strassennetze stammen aus deinen OpenStreetMap-Exporten und liegen im Ordner
 | Basel (Standard) | `areas/basel.json` | 308,5 km | 15'734 |
 | Reigoldswil | `areas/reigoldswil.json` | 34,7 km | 1'772 |
 | Muttenz | `areas/muttenz.json` | 30,9 km | 1'552 |
-| Muttenz Test | `areas/muttenz-test.json` | 11,4 km | 571 |
+| Muttenz Test | `areas/muttenz-test.json` | 12,3 km | 617 |
 
 «Muttenz Test» ist ein Ausschnitt aus der Muttenz-Karte zum Ausprobieren: der Block zwischen Tramstrasse, Hauptstrasse, Pfaffenmattweg/Baselstrasse, Grendelweg und Margelackerstrasse.
 
